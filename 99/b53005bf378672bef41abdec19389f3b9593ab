@@ -1,0 +1,29 @@
+version.h
+  s_6ec8c668b5ee1e::t_5f196b7ab6e2a2 18,21-22
+CHANGELOG.md
+  s_6ec8c668b5ee1e::t_9136ba340dca5c 5-16
+tools/dbgterm/proto_view.c
+  s_6ec8c668b5ee1e::t_718751e2bcb8b8 183-184
+  s_6ec8c668b5ee1e::t_2575812d2fa6a3 853-854
+  s_6ec8c668b5ee1e::t_31ae7817697fa0 391,393-399,402,406,420,430,432-437,439-440
+  s_6ec8c668b5ee1e::t_b3d96a1352b32c 515,520-522
+  s_6ec8c668b5ee1e::t_5669f3d89bf7f2 89-92
+  s_6ec8c668b5ee1e::t_375cb9802c3d23 1008-1009
+  s_6ec8c668b5ee1e::t_cfa745a8a79cb0 1010-1019
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "99b53005bf378672bef41abdec19389f3b9593ab",
+  "prompts": {},
+  "sessions": {
+    "s_6ec8c668b5ee1e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4634b95e-8dd0-451c-9050-4e05c2830dcb",
+        "model": "deepseek-v4-1-flash-261017"
+      },
+      "human_author": "herongshun <herongshun@yaxon.com>"
+    }
+  }
+}
