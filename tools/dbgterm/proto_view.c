@@ -86,7 +86,10 @@
 #define PV_LVIS_SELECTED        0x0002u                       /**< 选中态 */
 #define PV_LVNI_SELECTED        0x0002u                       /**< 查找选中条件 */
 #define PV_LVS_EX_FULLROWSELECT 0x00000020u                   /**< 整行选中 */
-#define PV_LVN_ITEMCHANGED      (0u - 99u)                    /**< 选中行变化通知 */
+/* 通知码: LVN_FIRST=0U-100, LVN_ITEMCHANGED=LVN_FIRST-1=0U-101;
+   NM_CLICK=NM_FIRST-2=0U-2 (误写成0U-99会等同于LVN_INSERTITEM, 永不命中) */
+#define PV_LVN_ITEMCHANGED      (0u - 101u)                   /**< 选中行变化通知 */
+#define PV_NM_CLICK             (0u - 2u)                     /**< 列表点击通知 */
 
 #define PV_CLR_BTN_BG     0x00F3F4F8  /**< 中性按钮底色 */
 #define PV_CLR_BTN_HV     0x00FFFFFF  /**< 中性按钮悬停底色 */
@@ -177,6 +180,8 @@ static uint32_t  g_pv_rec_count = 0u;               /**< 当前记录数 */
 static uint32_t  g_pv_rec_head = 0u;                /**< 最旧记录物理槽位 */
 static uint32_t  g_pv_hit_total = 0u;               /**< 累计命中条数 */
 static uint32_t  g_pv_last_feed_tick = 0u;          /**< 最近喂行时刻(空闲收口用) */
+static uint32_t  g_pv_sel_idx = 0u;                 /**< 当前选中记录逻辑索引 */
+static uint8_t   g_pv_sel_follow = 1u;              /**< 1=选中跟随最新; 0=用户钉住旧记录 */
 
 static wchar_t   g_pv_dir[PV_DIR_MAX] = L"";        /**< 自动保存目录 */
 static uint8_t   g_pv_autosave = 1u;                /**< 自动保存开关 */
@@ -383,14 +388,22 @@ static void pv_refresh_list(HWND hwnd)
     }
     if (g_pv_rec_count > 0u) {
         PV_LVITEM_T sel_item;
+        uint32_t sel = 0u;
 
+        /* 跟随态选最新; 用户点开旧记录后保持其选中, 新记录入库不抢焦点 */
+        if (g_pv_sel_follow != 0u) {
+            sel = (g_pv_rec_count - 1u);
+        } else {
+            sel = (g_pv_sel_idx < g_pv_rec_count) ? g_pv_sel_idx : (g_pv_rec_count - 1u);
+        }
+        g_pv_sel_idx = sel;
         memset(&sel_item, 0u, sizeof(sel_item));
         sel_item.mask = PV_LVIF_STATE;
-        sel_item.iItem = (int32_t)(g_pv_rec_count - 1u);
+        sel_item.iItem = (int32_t)sel;
         sel_item.state = (PV_LVIS_SELECTED | PV_LVIS_FOCUSED);
         sel_item.stateMask = (PV_LVIS_SELECTED | PV_LVIS_FOCUSED);
         (void)SendMessageW(h_list, PV_LVM_SETITEMSTATE,
-                           (WPARAM)(g_pv_rec_count - 1u), (LPARAM)&sel_item);
+                           (WPARAM)sel, (LPARAM)&sel_item);
     }
     {
         wchar_t text[PV_TEXT_MAX];
@@ -404,7 +417,7 @@ static void pv_refresh_list(HWND hwnd)
 }
 
 /**
- * @brief   详情写入详情区(选中记录或最新记录)
+ * @brief   详情写入详情区(选中记录; 无选中时回退到钉住索引/最新记录)
  * @param   hwnd 窗口句柄
  * @return  无
  */
@@ -414,12 +427,17 @@ static void pv_show_detail(HWND hwnd)
     LRESULT sel = SendMessageW(h_list, PV_LVM_GETNEXTITEM, (WPARAM)-1,
                                (LPARAM)PV_LVNI_SELECTED);
     const wchar_t *p_text = L"(无记录)";
+    uint32_t idx = 0u;
 
-    if (sel < 0) {
-        sel = (LRESULT)((g_pv_rec_count > 0u) ? (g_pv_rec_count - 1u) : 0u);
+    if (sel >= 0) {
+        idx = (uint32_t)sel;
+    } else if (g_pv_sel_follow == 0u) {
+        idx = g_pv_sel_idx;
+    } else {
+        idx = (g_pv_rec_count > 0u) ? (g_pv_rec_count - 1u) : 0u;
     }
-    if (((uint32_t)sel < g_pv_rec_count) && (g_pv_rec_count > 0u)) {
-        const PV_REC_T *p_rec = &g_pv_recs[pv_slot((uint32_t)sel)];
+    if ((idx < g_pv_rec_count) && (g_pv_rec_count > 0u)) {
+        const PV_REC_T *p_rec = &g_pv_recs[pv_slot(idx)];
 
         if ((p_rec->p_detail != NULL) && (p_rec->p_detail[0] != L'\0')) {
             p_text = p_rec->p_detail;
@@ -494,11 +512,14 @@ static void pv_commit(HWND hwnd, const uint8_t *p_data, uint32_t len)
         return;
     }
 
-    /* 入库(满则淘汰最旧) */
+    /* 入库(满则淘汰最旧); 淘汰使逻辑索引整体前移, 钉住的选中索引同步-1 */
     if (g_pv_rec_count >= PV_REC_MAX) {
         pv_rec_free(&g_pv_recs[g_pv_rec_head]);
         g_pv_rec_head = ((g_pv_rec_head + 1u) % PV_REC_MAX);
         g_pv_rec_count--;
+        if (g_pv_sel_idx > 0u) {
+            g_pv_sel_idx--;
+        }
     }
     p_rec = &g_pv_recs[pv_slot(g_pv_rec_count)];
     pv_rec_free(p_rec);
@@ -829,6 +850,8 @@ static void pv_on_clear(HWND hwnd)
     g_pv_rec_count = 0u;
     g_pv_rec_head = 0u;
     g_pv_hit_total = 0u;
+    g_pv_sel_idx = 0u;
+    g_pv_sel_follow = 1u;
     proto_cap_init(&g_pv_cap);
     pv_refresh_list(hwnd);
     pv_show_detail(hwnd);
@@ -982,7 +1005,18 @@ static LRESULT CALLBACK pv_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             const PV_NMHDR_T *p_hdr = (const PV_NMHDR_T *)lp;
 
             if ((p_hdr != NULL) && (p_hdr->idFrom == (UINT_PTR)PV_IDC_LIST_REC) &&
-                (p_hdr->code == PV_LVN_ITEMCHANGED)) {
+                ((p_hdr->code == PV_LVN_ITEMCHANGED) ||
+                 (p_hdr->code == PV_NM_CLICK))) {
+                LRESULT sel = SendMessageW(GetDlgItem(hwnd, (int)PV_IDC_LIST_REC),
+                                           PV_LVM_GETNEXTITEM, (WPARAM)-1,
+                                           (LPARAM)PV_LVNI_SELECTED);
+
+                /* 选中变化或点击: 详情跟随选中行(不再固定显示最新一条);
+                   选中非末行则钉住, 新记录入库不再抢走详情 */
+                if (sel >= 0) {
+                    g_pv_sel_idx = (uint32_t)sel;
+                    g_pv_sel_follow = (((uint32_t)sel + 1u) >= g_pv_rec_count) ? 1u : 0u;
+                }
                 pv_show_detail(hwnd);
             }
             return 0;
