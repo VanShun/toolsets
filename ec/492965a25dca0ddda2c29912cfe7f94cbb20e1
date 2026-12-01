@@ -1,0 +1,25 @@
+tools/dbgterm/tool_dbgterm.c
+  s_6ec8c668b5ee1e::t_493839acc41a37 1427-1430
+  s_6ec8c668b5ee1e::t_1d5c2e1a4c7319 1450-1456,1458-1473
+  s_6ec8c668b5ee1e::t_b54a25e470a1e2 405-414
+CHANGELOG.md
+  s_6ec8c668b5ee1e::t_7aa21385a85ac7 5-15
+version.h
+  s_6ec8c668b5ee1e::t_17ad224d5de05a 18,21-22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ec492965a25dca0ddda2c29912cfe7f94cbb20e1",
+  "prompts": {},
+  "sessions": {
+    "s_6ec8c668b5ee1e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4634b95e-8dd0-451c-9050-4e05c2830dcb",
+        "model": "deepseek-v4-1-flash-261017"
+      },
+      "human_author": "herongshun <herongshun@yaxon.com>"
+    }
+  }
+}
