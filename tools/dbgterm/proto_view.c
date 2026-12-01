@@ -451,6 +451,29 @@ static void pv_show_detail(HWND hwnd)
 /* -------------------------------------------------------------------------- */
 
 /**
+ * @brief   有界追加宽字符串(注意: 不可用wsprintfW拼长文本, 其输出上限1024字符)
+ * @param   p_buf  [in/out] 目标缓冲
+ * @param   cap    [in]     缓冲容量(宽字符)
+ * @param   p_pos  [in/out] 当前写位置
+ * @param   p_text [in]     追加文本
+ * @return  无
+ */
+static void pv_detail_append(wchar_t *p_buf, uint32_t cap, uint32_t *p_pos,
+                             const wchar_t *p_text)
+{
+    uint32_t len = (uint32_t)lstrlenW(p_text);
+
+    if ((*p_pos + len + 1u) > cap) {
+        len = (cap > (*p_pos + 1u)) ? (cap - *p_pos - 1u) : 0u;
+    }
+    if (len > 0u) {
+        memcpy(&p_buf[*p_pos], p_text, (size_t)len * sizeof(wchar_t));
+        *p_pos += len;
+    }
+    p_buf[*p_pos] = L'\0';
+}
+
+/**
  * @brief   组包完成: 生成详情文本, 入库, 自动保存, 刷新UI
  * @param   hwnd 窗口句柄(可为NULL, 仅落地不刷UI)
  * @param   p_data 报文字节
@@ -498,10 +521,9 @@ static void pv_commit(HWND hwnd, const uint8_t *p_data, uint32_t len)
 
             pos += (uint32_t)wsprintfW(&detail[pos], L"---- 解析(%s, %u帧) ----\r\n",
                                        &g_pv_parsers[i].name[0], (unsigned int)frames);
-            if ((pos + (uint32_t)lstrlenW(&report[0]) + 4u) <
-                (uint32_t)(sizeof(detail) / sizeof(detail[0]))) {
-                pos += (uint32_t)wsprintfW(&detail[pos], L"%s", &report[0]);
-            }
+            /* 报告可能达数万字符: 必须memcpy追加(wsprintf %s 上限1024字符) */
+            pv_detail_append(&detail[0], (uint32_t)(sizeof(detail) / sizeof(detail[0])),
+                             &pos, &report[0]);
             total_frames += frames;
             if (p_first_name[0] == L'\0') {
                 p_first_name = &g_pv_parsers[i].name[0];
@@ -696,10 +718,17 @@ static void pv_create_controls(HWND hwnd)
                            (WPARAM)PV_LVS_EX_FULLROWSELECT,
                            (LPARAM)PV_LVS_EX_FULLROWSELECT);
     }
-    (void)pv_create_child(hwnd, L"EDIT",
-                          (uint32_t)(ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL |
-                                     WS_VSCROLL | WS_HSCROLL | WS_BORDER),
-                          PV_IDC_ED_DETAIL, UI_FONT_KIND_EDIT);
+    {
+        HWND h_detail = pv_create_child(hwnd, L"EDIT",
+                                        (uint32_t)(ES_MULTILINE | ES_READONLY |
+                                                   ES_AUTOVSCROLL | WS_VSCROLL |
+                                                   WS_HSCROLL | WS_BORDER),
+                                        PV_IDC_ED_DETAIL, UI_FONT_KIND_EDIT);
+
+        /* 多行EDIT默认上限32767字符, 大报文报告会超: 提升到详情缓冲容量 */
+        (void)SendMessageW(h_detail, EM_SETLIMITTEXT,
+                           (WPARAM)(PV_REPORT_WCHAR + 8192u), (LPARAM)0);
+    }
     (void)pv_create_child(hwnd, L"STATIC", SS_LEFT, PV_IDC_ST_STATUS,
                           UI_FONT_KIND_BTN);
 }

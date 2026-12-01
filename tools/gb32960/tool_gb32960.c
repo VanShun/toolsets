@@ -232,6 +232,8 @@ static void gbw_create_controls(HWND hwnd)
     gbw_install_ctrl_a(h_in);
     gbw_install_ctrl_a(h_out);
     (void)SendMessageW(h_in, EM_SETLIMITTEXT, (WPARAM)GB32960_IN_MAX_WCHAR, (LPARAM)0);
+    /* 多行EDIT默认上限32767字符: 大报文/多帧报告会超, 提升到报告缓冲容量 */
+    (void)SendMessageW(h_out, EM_SETLIMITTEXT, (WPARAM)GB32960_OUT_MAX_WCHAR, (LPARAM)0);
 
     /* 结果区(树形模式): 带展开按钮/连线/选中高亮 */
     (void)gbw_create_child(hwnd, WC_TREEVIEWW,
