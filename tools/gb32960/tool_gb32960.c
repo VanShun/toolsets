@@ -122,6 +122,7 @@ static uint32_t  g_gbw_hover_id = 0u;                    /**< 悬停按钮ID(0=�
 static uint32_t  g_gbw_press_id = 0u;                    /**< 按下按钮ID(0=无) */
 static uint8_t   g_gbw_mouse_tracking = 0u;              /**< 鼠标离开跟踪标志 */
 static uint8_t   g_gbw_tree_mode = 1u;                    /**< 1=树形显示; 0=文本显示 */
+static uint8_t   g_gbw_standalone = 0u;                   /**< 1=独立运行(无owner, 关闭即退出进程) */
 static WNDPROC   g_gbw_edit_orig_proc = NULL;             /**< EDIT原窗口过程(Ctrl+A子类化) */
 
 static GB32960_NODE_T g_gbw_nodes[GB32960_NODE_MAX];     /**< 当前展示节点缓冲 */
@@ -972,9 +973,18 @@ static LRESULT CALLBACK gbw_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             }
             break;
         }
+        case WM_ACTIVATE:
+        {
+            /* 点击(激活)即置顶 */
+            if (LOWORD(wp) != WA_INACTIVE) {
+                (void)SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0,
+                                   SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            }
+            return 0;
+        }
         case WM_DESTROY:
         {
-            if (GetWindow(hwnd, GW_OWNER) == NULL) {
+            if (g_gbw_standalone != 0u) {
                 PostQuitMessage(0);
             }
             return 0;
@@ -1017,12 +1027,14 @@ void tool_gb32960_open(HINSTANCE h_inst, HWND h_owner)
     }
 
     g_gbw_instance = h_inst;
+    /* 顶层窗口不带属主: owned窗口恒压在属主之上, 无法点击置顶 */
+    g_gbw_standalone = (h_owner == NULL) ? 1u : 0u;
 
     h_wnd = CreateWindowW(GBW_CLASS_NAME, GBW_WND_TITLE,
                           (WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN),
                           CW_USEDEFAULT, CW_USEDEFAULT,
                           GBW_WND_WIDTH, GBW_WND_HEIGHT,
-                          h_owner, NULL, h_inst, NULL);
+                          NULL, NULL, h_inst, NULL);
     if (h_wnd != NULL) {
         ShowWindow(h_wnd, SW_SHOWNORMAL);
         UpdateWindow(h_wnd);

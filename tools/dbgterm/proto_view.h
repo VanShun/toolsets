@@ -72,9 +72,16 @@ void proto_view_tick(void);
 /**
  * @brief   打开协议解析窗口(单实例, 已打开则前置)
  * @param   h_inst  应用实例句柄
- * @param   h_owner 所有者窗口句柄
+ * @param   h_owner 所有者窗口句柄(仅作调用语境, 窗口本身无属主以便点击置顶)
  * @return  无
  */
 void proto_view_open(HINSTANCE h_inst, HWND h_owner);
+
+/**
+ * @brief   关闭协议解析窗口(调试终端销毁时收口; 幂等)
+ * @param   无
+ * @return  无
+ */
+void proto_view_close(void);
 
 #endif /* PROTO_VIEW_H */

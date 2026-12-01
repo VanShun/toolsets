@@ -177,6 +177,7 @@ static uint8_t   g_tool_batch_lock = 0u;                   /**< 批级滚动锁�
 static wchar_t   g_tool_status_text[160] = {0};            /**< 状态栏首格文本 */
 static uint8_t   g_tool_use_rich = 0u;                     /**< 接收区为RichEdit标志 */
 static uint32_t  g_tool_color_tick_lines = 0u;             /**< 本拍已着色行数(洪峰降级) */
+static uint8_t   g_tool_standalone = 0u;                   /**< 1=独立运行(无owner, 关闭即退出进程) */
 
 static const uint32_t g_tool_cache_table[TOOL_DBG_CACHE_COUNT] =
 {
@@ -1927,11 +1928,21 @@ static LRESULT CALLBACK tool_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             }
             break;
         }
+        case WM_ACTIVATE:
+        {
+            /* 点击(激活)即置顶: 与集合窗体/协议窗体互不压叠 */
+            if (LOWORD(wp) != WA_INACTIVE) {
+                (void)SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0,
+                                   SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            }
+            return 0;
+        }
         case WM_DESTROY:
         {
             const DBG_SOURCE_T *p_src = dbg_source_get((uint32_t)DBG_SRC_ADB);
 
             (void)KillTimer(hwnd, TOOL_DBG_TIMER_RX);
+            proto_view_close();
             color_view_close();
             filter_view_close();
             color_view_set_changed_fn(NULL);
@@ -1939,8 +1950,8 @@ static LRESULT CALLBACK tool_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             if ((p_src != NULL) && (g_tool_connected != 0u)) {
                 p_src->pfn_close();
             }
-            /* 独立运行模式: 无owner顶层窗口销毁即整个进程退出 */
-            if (GetWindow(hwnd, GW_OWNER) == NULL) {
+            /* 独立运行模式: 窗口销毁即整个进程退出(合集模式由集合窗口退出) */
+            if (g_tool_standalone != 0u) {
                 PostQuitMessage(0);
             }
             return 0;
@@ -1985,12 +1996,14 @@ void tool_dbgterm_open(HINSTANCE h_inst, HWND h_owner)
     }
 
     g_tool_instance = h_inst;
+    /* 顶层窗口不带属主: owned窗口恒压在属主之上, 导致集合窗体无法点击置顶 */
+    g_tool_standalone = (h_owner == NULL) ? 1u : 0u;
 
     h_wnd = CreateWindowW(TOOL_DBG_CLASS_NAME, TOOL_DBG_WND_TITLE,
                           (WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN),
                           CW_USEDEFAULT, CW_USEDEFAULT,
                           TOOL_DBG_WND_WIDTH, TOOL_DBG_WND_HEIGHT,
-                          h_owner, NULL, h_inst, NULL);
+                          NULL, NULL, h_inst, NULL);
     if (h_wnd != NULL) {
         ShowWindow(h_wnd, SW_SHOWNORMAL);
         UpdateWindow(h_wnd);

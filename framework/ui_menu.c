@@ -544,6 +544,15 @@ static LRESULT CALLBACK ui_menu_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
             }
             break;
         }
+        case WM_ACTIVATE:
+        {
+            /* 点击(激活)即置顶: 多窗体间互不覆盖压叠 */
+            if (LOWORD(wp) != WA_INACTIVE) {
+                (void)SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0,
+                                   SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            }
+            return 0;
+        }
         case WM_DESTROY:
         {
             (void)HeapFree(GetProcessHeap(), 0u, p_ctx);

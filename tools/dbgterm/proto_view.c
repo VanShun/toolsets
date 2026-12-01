@@ -1169,6 +1169,15 @@ static LRESULT CALLBACK pv_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             }
             break;
         }
+        case WM_ACTIVATE:
+        {
+            /* 点击(激活)即置顶: 与调试终端/集合窗体互不压叠 */
+            if (LOWORD(wp) != WA_INACTIVE) {
+                (void)SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0,
+                                   SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            }
+            return 0;
+        }
         case WM_DESTROY:
         {
             pv_save_cfg();
@@ -1273,14 +1282,25 @@ void proto_view_open(HINSTANCE h_inst, HWND h_owner)
         SetForegroundWindow(g_pv_hwnd);
         return;
     }
+    /* 顶层窗口不带属主: owned窗口恒压在属主之上, 无法点击置顶;
+       生命周期由调试终端WM_DESTROY调用proto_view_close收口 */
+    (void)h_owner;
     h_wnd = CreateWindowW(PV_CLASS_NAME, PV_WND_TITLE,
                           (WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN),
                           CW_USEDEFAULT, CW_USEDEFAULT,
                           PV_WND_WIDTH, PV_WND_HEIGHT,
-                          h_owner, NULL, h_inst, NULL);
+                          NULL, NULL, h_inst, NULL);
     if (h_wnd != NULL) {
         g_pv_hwnd = h_wnd;
         ShowWindow(h_wnd, SW_SHOWNORMAL);
         UpdateWindow(h_wnd);
+    }
+}
+
+void proto_view_close(void)
+{
+    if (g_pv_hwnd != NULL) {
+        (void)DestroyWindow(g_pv_hwnd);
+        g_pv_hwnd = NULL;   /* WM_DESTROY亦会置空, 幂等 */
     }
 }

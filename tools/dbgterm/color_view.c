@@ -372,6 +372,15 @@ static LRESULT CALLBACK clr_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             }
             return 0;
         }
+        case WM_ACTIVATE:
+        {
+            /* 点击(激活)即置顶 */
+            if (LOWORD(wp) != WA_INACTIVE) {
+                (void)SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0,
+                                   SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            }
+            return 0;
+        }
         case WM_CLOSE:
         {
             DestroyWindow(hwnd);
@@ -420,11 +429,13 @@ void color_view_open(HINSTANCE h_inst, HWND h_owner)
     }
 
     g_clr_instance = h_inst;
+    /* 顶层窗口不带属主: owned窗口恒压在属主之上, 无法点击置顶 */
+    (void)h_owner;
     g_clr_hwnd = CreateWindowW(CLR_VIEW_CLASS_NAME, CLR_VIEW_WND_TITLE,
                                (WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN),
                                CW_USEDEFAULT, CW_USEDEFAULT,
                                CLR_VIEW_WND_WIDTH, CLR_VIEW_WND_HEIGHT,
-                               h_owner, NULL, h_inst, NULL);
+                               NULL, NULL, h_inst, NULL);
     if (g_clr_hwnd != NULL) {
         ShowWindow(g_clr_hwnd, SW_SHOWNORMAL);
         UpdateWindow(g_clr_hwnd);
