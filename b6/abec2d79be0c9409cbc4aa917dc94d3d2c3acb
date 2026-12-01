@@ -1,0 +1,35 @@
+tools/gb32960/gb32960.c
+  s_6ec8c668b5ee1e::t_2d4adef3cab455 932-933
+  s_6ec8c668b5ee1e::t_4d742166816526 890-891
+  s_6ec8c668b5ee1e::t_a655046c585c62 992
+  s_6ec8c668b5ee1e::t_d733702eba63f4 101-250
+  s_6ec8c668b5ee1e::t_21d80e28c91400 669-671
+  s_6ec8c668b5ee1e::t_26fa84333abf81 648-653
+  s_6ec8c668b5ee1e::t_6df190432384cd 48-54
+  s_6ec8c668b5ee1e::t_9bc7763408a7ee 725,727-728
+  s_6ec8c668b5ee1e::t_71ba8d0727dbe7 820-822
+  s_6ec8c668b5ee1e::t_0e5633c3ae7184 858-867
+CHANGELOG.md
+  s_6ec8c668b5ee1e::t_1d01a993ace27c 5-19
+tools/gb32960/tests/test_gb32960.c
+  s_6ec8c668b5ee1e::t_0623fb857bf59a 303-323
+  s_6ec8c668b5ee1e::t_2ea0debb84c5e6 546-553
+version.h
+  s_6ec8c668b5ee1e::t_6669267407e283 17-18,21-22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b6abec2d79be0c9409cbc4aa917dc94d3d2c3acb",
+  "prompts": {},
+  "sessions": {
+    "s_6ec8c668b5ee1e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4634b95e-8dd0-451c-9050-4e05c2830dcb",
+        "model": "deepseek-v4-1-flash-261017"
+      },
+      "human_author": "herongshun <herongshun@yaxon.com>"
+    }
+  }
+}
