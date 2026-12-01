@@ -1,0 +1,28 @@
+tools/gb32960/tool_gb32960.c
+  s_6ec8c668b5ee1e::t_813d172f6d929e 235-236
+version.h
+  s_6ec8c668b5ee1e::t_e288b71bbf95cb 18,21-22
+CHANGELOG.md
+  s_6ec8c668b5ee1e::t_097e5d3d33a6d4 5-16
+tools/dbgterm/proto_view.c
+  s_6ec8c668b5ee1e::t_b52f86b7ac0d43 524-526
+  s_6ec8c668b5ee1e::t_b92b972dcf8bf8 454-475
+  s_6ec8c668b5ee1e::t_821dde0e157f6d 721-731
+  s_6ec8c668b5ee1e::t_94562f42b4dd21 453
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4c0ba24f3e6022e9c2299bf2072104c0fab1c1bf",
+  "prompts": {},
+  "sessions": {
+    "s_6ec8c668b5ee1e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4634b95e-8dd0-451c-9050-4e05c2830dcb",
+        "model": "deepseek-v4-1-flash-261017"
+      },
+      "human_author": "herongshun <herongshun@yaxon.com>"
+    }
+  }
+}
