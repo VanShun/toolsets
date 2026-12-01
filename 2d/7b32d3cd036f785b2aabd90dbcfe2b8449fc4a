@@ -1,0 +1,45 @@
+framework/ui_menu.c
+  s_6ec8c668b5ee1e::t_a68fb75cb57285 547-555
+tools/dbgterm/proto_view.c
+  s_6ec8c668b5ee1e::t_65c8714f785cad 1172-1180
+  s_6ec8c668b5ee1e::t_bcdc3ff608db99 1285-1287,1292,1299-1304
+  s_6ec8c668b5ee1e::t_be143d4d282cf9 1305-1306
+tools/dbgterm/proto_view.h
+  s_6ec8c668b5ee1e::t_43d9e7ca29a988 75,80-85
+  s_6ec8c668b5ee1e::t_ea3a0ac2106897 86
+tools/dbgterm/filter_view.c
+  s_6ec8c668b5ee1e::t_1210888d822596 667-675
+  s_6ec8c668b5ee1e::t_ba7a0b1d480417 725-726,731
+tools/dbgterm/color_view.c
+  s_6ec8c668b5ee1e::t_25b5da2c35318c 432-433,438
+  s_6ec8c668b5ee1e::t_9d9429f61cd979 375-383
+version.h
+  s_6ec8c668b5ee1e::t_afa7bffebf9137 18,21-22
+CHANGELOG.md
+  s_6ec8c668b5ee1e::t_81af07660218a8 5-19
+tools/dbgterm/tool_dbgterm.c
+  s_6ec8c668b5ee1e::t_34a846eab27d68 180
+  s_6ec8c668b5ee1e::t_1873c26555ff7c 1999-2000,2006
+  s_6ec8c668b5ee1e::t_57f21c2453a610 1931-1939
+  s_6ec8c668b5ee1e::t_5558e541391b12 1945,1953-1954
+tools/gb32960/tool_gb32960.c
+  s_6ec8c668b5ee1e::t_a3ea9fae320201 125
+  s_6ec8c668b5ee1e::t_f7ef9a71ef91a3 976-984,987
+  s_6ec8c668b5ee1e::t_7d597c357a21df 1030-1031,1037
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2d7b32d3cd036f785b2aabd90dbcfe2b8449fc4a",
+  "prompts": {},
+  "sessions": {
+    "s_6ec8c668b5ee1e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4634b95e-8dd0-451c-9050-4e05c2830dcb",
+        "model": "deepseek-v4-1-flash-261017"
+      },
+      "human_author": "herongshun <herongshun@yaxon.com>"
+    }
+  }
+}
