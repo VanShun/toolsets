@@ -402,6 +402,16 @@ static void tool_sync_menu_checks(HWND hwnd, HMENU h_menu)
                         MF_BYCOMMAND | ((g_tool_strip_dev != 0u) ? MF_CHECKED : MF_UNCHECKED));
     (void)CheckMenuItem(h_menu, (UINT)TOOL_DBG_MID_AUTOSAVE,
                         MF_BYCOMMAND | ((dbg_save_autosave_on() != 0u) ? MF_CHECKED : MF_UNCHECKED));
+    /* 连接状态相关可用性: 未连接置灰"断开连接", 占用中(含重登)置灰"ADB连接…" */
+    {
+        uint8_t occupied = (((g_tool_connected != 0u) || (g_tool_relogining != 0u))
+                            ? 1u : 0u);
+
+        (void)EnableMenuItem(h_menu, (UINT)TOOL_DBG_MID_ADB_CONNECT,
+                             MF_BYCOMMAND | ((occupied != 0u) ? MF_GRAYED : MF_ENABLED));
+        (void)EnableMenuItem(h_menu, (UINT)TOOL_DBG_MID_DISCONNECT,
+                             MF_BYCOMMAND | ((occupied != 0u) ? MF_ENABLED : MF_GRAYED));
+    }
     {
         uint32_t i = 0u;
 
@@ -1414,7 +1424,10 @@ static void tool_on_connect_dlg(HWND hwnd)
 {
     ADB_DLG_CTX_T ctx;
 
-    if (g_tool_connected != 0u) {
+    if ((g_tool_connected != 0u) || (g_tool_relogining != 0u)) {
+        tool_set_status(L"当前已连接(或自动重登中), 如需更换请先断开");
+        (void)MessageBoxW(hwnd, L"当前已连接(或自动重登中)。\n如需重新连接，请先执行 连接 → 断开连接。",
+                          L"ADB 连接", MB_OK | MB_ICONINFORMATION);
         return;
     }
     memset(&ctx, 0, sizeof(ctx));
@@ -1434,10 +1447,30 @@ static void tool_on_disconnect(HWND hwnd)
 {
     const DBG_SOURCE_T *p_src = dbg_source_get((uint32_t)DBG_SRC_ADB);
 
-    (void)hwnd;
-    if ((p_src != NULL) && (g_tool_connected != 0u)) {
-        p_src->pfn_close();
+    /* 未连接: 明确提示, 不做任何关闭动作 */
+    if ((p_src == NULL) ||
+        ((g_tool_connected == 0u) && (g_tool_relogining == 0u))) {
+        tool_set_status(L"当前未连接, 无需断开");
+        (void)MessageBoxW(hwnd, L"当前未连接，无需断开。", L"断开连接",
+                          MB_OK | MB_ICONINFORMATION);
+        return;
     }
+
+    /* pfn_close 为同步收尾(关句柄/回收线程), 返回后 is_open 即真实结果 */
+    p_src->pfn_close();
+    if ((p_src->pfn_is_open != NULL) && (p_src->pfn_is_open() != 0u)) {
+        tool_set_status(L"断开失败: 连接仍然存在");
+        (void)MessageBoxW(hwnd, L"断开失败：连接仍然存在，请重试。", L"断开连接",
+                          MB_OK | MB_ICONWARNING);
+        return;
+    }
+    g_tool_connected = 0u;
+    g_tool_relogining = 0u;
+    InvalidateRect(hwnd, NULL, FALSE);
+    tool_update_statusbar();
+    tool_set_status(L"断开成功");
+    (void)MessageBoxW(hwnd, L"断开成功。", L"断开连接",
+                      MB_OK | MB_ICONINFORMATION);
 }
 
 /**
