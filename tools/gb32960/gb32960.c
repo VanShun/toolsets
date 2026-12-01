@@ -45,6 +45,13 @@ typedef struct GB_CUR_TAG
     uint8_t ver2016;        /**< 1=2016版(2323起始); 0=2025版 */
 } GB_CUR_T;
 
+/** 状态枚举项(状态型字段取值->含义) */
+typedef struct GB_ENUM_TAG
+{
+    uint8_t        val;     /**< 枚举值 */
+    const wchar_t *p_desc;  /**< 含义文本 */
+} GB_ENUM_T;
+
 /* -------------------------------------------------------------------------- */
 /*  模块内部全局变量                                                           */
 /* -------------------------------------------------------------------------- */
@@ -89,6 +96,156 @@ static void out_mark_frame(GB_OUT_T *p_ctx)
     if ((p_ctx->count > 0u) && (p_ctx->count <= p_ctx->cap)) {
         p_ctx->p_nodes[p_ctx->count - 1u].flags |= GB32960_NODE_FLAG_FRAME;
     }
+}
+
+/* -------------------------------------------------------------------------- */
+/*  内部私有函数: 状态枚举与含义输出(GB/T 32960.3-2016/2025)                  */
+/* -------------------------------------------------------------------------- */
+
+/** 车辆状态(两版表一致) */
+static const GB_ENUM_T g_gb_enum_vehicle_status[] =
+{
+    {0x01u, L"车辆启动状态"}, {0x02u, L"熄火"}, {0x03u, L"其他状态"},
+    {0xFEu, L"异常"}, {0xFFu, L"无效"}
+};
+
+/** 充电状态(两版表一致) */
+static const GB_ENUM_T g_gb_enum_charge_status[] =
+{
+    {0x01u, L"停车充电"}, {0x02u, L"行驶充电"}, {0x03u, L"未充电状态"},
+    {0x04u, L"充电完成"}, {0xFEu, L"异常"}, {0xFFu, L"无效"}
+};
+
+/** 运行模式(两版表一致) */
+static const GB_ENUM_T g_gb_enum_run_mode[] =
+{
+    {0x01u, L"纯电"}, {0x02u, L"混动"}, {0x03u, L"燃油"},
+    {0xFEu, L"异常"}, {0xFFu, L"无效"}
+};
+
+/** DC-DC状态(整车/燃料电池, 两版表一致) */
+static const GB_ENUM_T g_gb_enum_dcdc_status[] =
+{
+    {0x01u, L"工作"}, {0x02u, L"断开"}, {0xFEu, L"异常"}, {0xFFu, L"无效"}
+};
+
+/** 驱动电机状态(两版表一致) */
+static const GB_ENUM_T g_gb_enum_motor_status[] =
+{
+    {0x01u, L"耗电"}, {0x02u, L"发电"}, {0x03u, L"关闭状态"},
+    {0x04u, L"准备状态"}, {0xFEu, L"异常"}, {0xFFu, L"无效"}
+};
+
+/** 发动机状态(2016表13; 2025已删除该字段) */
+static const GB_ENUM_T g_gb_enum_engine_status[] =
+{
+    {0x01u, L"启动状态"}, {0x02u, L"关闭状态"}, {0xFEu, L"异常"}, {0xFFu, L"无效"}
+};
+
+/** 坐标系(2016无该字段) */
+static const GB_ENUM_T g_gb_enum_coord_sys[] =
+{
+    {0x01u, L"WGS84坐标系"}, {0x02u, L"GCJ02坐标系"}, {0x03u, L"其他坐标系"}
+};
+
+/** 挡位编码(附录A.1, 低4位) */
+static const wchar_t *const g_gb_gear_codes[16u] =
+{
+    L"空挡", L"1挡", L"2挡", L"3挡", L"4挡", L"5挡", L"6挡", L"未知挡位",
+    L"未知挡位", L"未知挡位", L"未知挡位", L"未知挡位", L"未知挡位",
+    L"倒挡", L"自动D挡", L"停车P挡"
+};
+
+/**
+ * @brief   状态枚举查含义
+ * @param   p_table 枚举表
+ * @param   count   表项数
+ * @param   val     取值
+ * @return  含义文本; 未定义返回NULL
+ */
+static const wchar_t *enum_desc(const GB_ENUM_T *p_table, uint32_t count, uint8_t val)
+{
+    uint32_t i = 0u;
+
+    for (i = 0u; i < count; i++) {
+        if (p_table[i].val == val) {
+            return p_table[i].p_desc;
+        }
+    }
+
+    return NULL;
+}
+
+/**
+ * @brief   输出状态型字段: "名称: 0xVV (含义)"
+ * @param   p_ctx   输出上下文
+ * @param   indent  缩进
+ * @param   p_name  字段名
+ * @param   val     取值
+ * @param   p_table 枚举表
+ * @param   count   表项数
+ * @return  无
+ */
+static void out_enum(GB_OUT_T *p_ctx, uint32_t indent, const wchar_t *p_name,
+                     uint8_t val, const GB_ENUM_T *p_table, uint32_t count)
+{
+    wchar_t line[GB_LINE_MAX];
+    const wchar_t *p_desc = enum_desc(p_table, count, val);
+
+    if (p_desc != NULL) {
+        (void)wsprintfW(line, L"%s: 0x%02X (%s)", p_name, (unsigned int)val, p_desc);
+    } else {
+        (void)wsprintfW(line, L"%s: 0x%02X (未定义取值)", p_name, (unsigned int)val);
+    }
+    out_line(p_ctx, indent, line);
+}
+
+/**
+ * @brief   输出挡位: 低4位挡位码 + bit7有效位 + bit5驱动力 + bit4制动力
+ * @param   p_ctx  输出上下文
+ * @param   indent 缩进
+ * @param   gear   挡位字节
+ * @return  无
+ */
+static void out_gear(GB_OUT_T *p_ctx, uint32_t indent, uint8_t gear)
+{
+    wchar_t line[GB_LINE_MAX];
+    wchar_t desc[128];
+    const wchar_t *p_code = g_gb_gear_codes[gear & 0x0Fu];
+
+    (void)wsprintfW(&desc[0], L"%s, %s, %s, %s", p_code,
+                    ((gear & 0x80u) != 0u) ? L"挡位无效" : L"挡位有效",
+                    ((gear & 0x20u) != 0u) ? L"有驱动力" : L"无驱动力",
+                    ((gear & 0x10u) != 0u) ? L"有制动力" : L"无制动力");
+    (void)wsprintfW(line, L"挡位: 0x%02X (%s)", (unsigned int)gear, &desc[0]);
+    out_line(p_ctx, indent, line);
+}
+
+/**
+ * @brief   输出最高报警等级(0无故障/1~3级/4热事件(2025)/FE异常/FF无效)
+ * @param   p_ctx  输出上下文
+ * @param   indent 缩进
+ * @param   level  等级值
+ * @return  无
+ */
+static void out_alarm_level(GB_OUT_T *p_ctx, uint32_t indent, uint8_t level)
+{
+    wchar_t line[GB_LINE_MAX];
+    const wchar_t *p_desc = NULL;
+
+    switch (level)
+    {
+        case 0x00u: p_desc = L"无故障"; break;
+        case 0x01u: p_desc = L"1级故障: 不影响车辆正常行驶"; break;
+        case 0x02u: p_desc = L"2级故障: 影响车辆性能, 需驾驶员限制行驶"; break;
+        case 0x03u: p_desc = L"3级故障: 驾驶员应立即停车处理或请求救援"; break;
+        case 0x04u: p_desc = L"4级故障(热事件, 2025版): 按GB 38031热事件报警信号"; break;
+        case 0xFEu: p_desc = L"异常"; break;
+        case 0xFFu: p_desc = L"无效"; break;
+        default: p_desc = L"未定义等级"; break;
+    }
+    (void)wsprintfW(line, L"最高报警等级: %u (%s)", (unsigned int)level, p_desc);
+    out_line(p_ctx, indent, line);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -488,12 +645,12 @@ static void parse_vehicle(GB_CUR_T *p_cur, GB_OUT_T *p_ctx, uint32_t indent)
     uint8_t gear = rd_u8(p_cur);
     uint16_t ins_res = rd_u16(p_cur);
 
-    (void)wsprintfW(line, L"车辆状态: 0x%02X", (unsigned int)st);
-    out_line(p_ctx, indent, line);
-    (void)wsprintfW(line, L"充电状态: 0x%02X", (unsigned int)chg);
-    out_line(p_ctx, indent, line);
-    (void)wsprintfW(line, L"运行模式: 0x%02X", (unsigned int)mode);
-    out_line(p_ctx, indent, line);
+    out_enum(p_ctx, indent, L"车辆状态", st, &g_gb_enum_vehicle_status[0],
+             (uint32_t)(sizeof(g_gb_enum_vehicle_status) / sizeof(GB_ENUM_T)));
+    out_enum(p_ctx, indent, L"充电状态", chg, &g_gb_enum_charge_status[0],
+             (uint32_t)(sizeof(g_gb_enum_charge_status) / sizeof(GB_ENUM_T)));
+    out_enum(p_ctx, indent, L"运行模式", mode, &g_gb_enum_run_mode[0],
+             (uint32_t)(sizeof(g_gb_enum_run_mode) / sizeof(GB_ENUM_T)));
     fmt_word(line, L"车速", speed, 100, 0, 1, L"km/h");
     out_line(p_ctx, indent, line);
     fmt_dword(line, L"累计里程", mileage, 100, 0, 1, L"km");
@@ -509,10 +666,9 @@ static void parse_vehicle(GB_CUR_T *p_cur, GB_OUT_T *p_ctx, uint32_t indent)
     out_line(p_ctx, indent, line);
     (void)wsprintfW(line, L"SOC: %u%%", (unsigned int)soc);
     out_line(p_ctx, indent, line);
-    (void)wsprintfW(line, L"DC-DC状态: 0x%02X", (unsigned int)dcdc);
-    out_line(p_ctx, indent, line);
-    (void)wsprintfW(line, L"挡位: 0x%02X", (unsigned int)gear);
-    out_line(p_ctx, indent, line);
+    out_enum(p_ctx, indent, L"DC-DC状态", dcdc, &g_gb_enum_dcdc_status[0],
+             (uint32_t)(sizeof(g_gb_enum_dcdc_status) / sizeof(GB_ENUM_T)));
+    out_gear(p_ctx, indent, gear);
     fmt_word(line, L"绝缘电阻", ins_res, 1000, 0, 0, L"kΩ");
     out_line(p_ctx, indent, line);
     if (p_cur->ver2016 != 0u) {
@@ -566,9 +722,10 @@ static void parse_motors(GB_CUR_T *p_cur, GB_OUT_T *p_ctx, uint32_t indent)
 
         (void)wsprintfW(line, L"— 电机%u —", (unsigned int)(i + 1u));
         out_line(p_ctx, indent, line);
-        (void)wsprintfW(line, L"电机编号: %u  状态: 0x%02X",
-                        (unsigned int)id, (unsigned int)st);
+        (void)wsprintfW(line, L"电机编号: %u", (unsigned int)id);
         out_line(p_ctx, indent + 1u, line);
+        out_enum(p_ctx, indent + 1u, L"电机状态", st, &g_gb_enum_motor_status[0],
+                 (uint32_t)(sizeof(g_gb_enum_motor_status) / sizeof(GB_ENUM_T)));
         fmt_temp(line, L"控制器温度", ctl_temp);
         out_line(p_ctx, indent + 1u, line);
         if (p_cur->ver2016 != 0u) {
@@ -660,8 +817,9 @@ static void parse_fuel_cell(GB_CUR_T *p_cur, GB_OUT_T *p_ctx, uint32_t indent)
         out_line(p_ctx, indent, line);
         (void)wsprintfW(line, L"最高压力传感器代号: %u", (unsigned int)rd_u8(p_cur));
         out_line(p_ctx, indent, line);
-        (void)wsprintfW(line, L"高压DC/DC状态: 0x%02X", (unsigned int)rd_u8(p_cur));
-        out_line(p_ctx, indent, line);
+        out_enum(p_ctx, indent, L"高压DC/DC状态", rd_u8(p_cur),
+                 &g_gb_enum_dcdc_status[0],
+                 (uint32_t)(sizeof(g_gb_enum_dcdc_status) / sizeof(GB_ENUM_T)));
         return;
     }
 
@@ -697,9 +855,16 @@ static void parse_fuel_cell(GB_CUR_T *p_cur, GB_OUT_T *p_ctx, uint32_t indent)
         out_line(p_ctx, indent, line);
         (void)wsprintfW(line, L"最高压力传感器序号: %u", (unsigned int)press_sensor);
         out_line(p_ctx, indent, line);
-        (void)wsprintfW(line, L"DC-DC状态: 0x%02X  剩余氢量: %u%%",
-                        (unsigned int)dcdc, (unsigned int)remain);
-        out_line(p_ctx, indent, line);
+        out_enum(p_ctx, indent, L"DC-DC状态", dcdc, &g_gb_enum_dcdc_status[0],
+                 (uint32_t)(sizeof(g_gb_enum_dcdc_status) / sizeof(GB_ENUM_T)));
+        if (remain == 0xFEu) {
+            out_line(p_ctx, indent, L"剩余氢量: 0xFE (异常)");
+        } else if (remain == 0xFFu) {
+            out_line(p_ctx, indent, L"剩余氢量: 0xFF (无效)");
+        } else {
+            (void)wsprintfW(line, L"剩余氢量: %u%%", (unsigned int)remain);
+            out_line(p_ctx, indent, line);
+        }
         fmt_temp(line, L"DC-DC控制器温度", ctl_temp);
         out_line(p_ctx, indent, line);
     }
@@ -722,8 +887,8 @@ static void parse_engine(GB_CUR_T *p_cur, GB_OUT_T *p_ctx, uint32_t indent)
         uint16_t speed = rd_u16(p_cur);
         uint16_t consume = rd_u16(p_cur);
 
-        (void)wsprintfW(line, L"发动机状态: 0x%02X", (unsigned int)st);
-        out_line(p_ctx, indent, line);
+        out_enum(p_ctx, indent, L"发动机状态", st, &g_gb_enum_engine_status[0],
+                 (uint32_t)(sizeof(g_gb_enum_engine_status) / sizeof(GB_ENUM_T)));
         (void)wsprintfW(line, L"曲轴转速: %u r/min", (unsigned int)speed);
         out_line(p_ctx, indent, line);
         fmt_word(line, L"燃料消耗率", consume, 10, 0, 2, L"L/100km");
@@ -764,8 +929,8 @@ static void parse_location(GB_CUR_T *p_cur, GB_OUT_T *p_ctx, uint32_t indent)
     if (p_cur->ver2016 == 0u) {
         /* 2025表: 定位状态后多1字节坐标系; 2016表14无此字段 */
         coord = rd_u8(p_cur);
-        (void)wsprintfW(line, L"坐标系: 0x%02X", (unsigned int)coord);
-        out_line(p_ctx, indent, line);
+        out_enum(p_ctx, indent, L"坐标系", coord, &g_gb_enum_coord_sys[0],
+                 (uint32_t)(sizeof(g_gb_enum_coord_sys) / sizeof(GB_ENUM_T)));
     }
     lon = rd_u32(p_cur);
     lat = rd_u32(p_cur);
@@ -824,8 +989,7 @@ static void parse_alarm(GB_CUR_T *p_cur, GB_OUT_T *p_ctx, uint32_t indent)
     uint32_t alarm_cnt = 0u;
     uint32_t name_max = (p_cur->ver2016 != 0u) ? 19u : 28u;
 
-    (void)wsprintfW(line, L"最高报警等级: %u", (unsigned int)level);
-    out_line(p_ctx, indent, line);
+    out_alarm_level(p_ctx, indent, level);
     (void)wsprintfW(line, L"通用报警标志: 0x%08X", (unsigned int)flags);
     out_line(p_ctx, indent, line);
     for (bit = 0u; bit < name_max; bit++) {

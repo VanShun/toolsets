@@ -300,6 +300,27 @@ static int32_t test_report(void)
         printf("[FAIL] test_report: 2016 brake pedal missing\n");
         return TEST_FAIL;
     }
+    /* 状态型字段须带含义说明 */
+    if (wcsstr(&g_out[0], L"车辆状态: 0x01 (车辆启动状态)") == NULL) {
+        printf("[FAIL] test_report: vehicle status meaning missing\n");
+        return TEST_FAIL;
+    }
+    if (wcsstr(&g_out[0], L"充电状态: 0x03 (未充电状态)") == NULL) {
+        printf("[FAIL] test_report: charge status meaning missing\n");
+        return TEST_FAIL;
+    }
+    if (wcsstr(&g_out[0], L"运行模式: 0x01 (纯电)") == NULL) {
+        printf("[FAIL] test_report: run mode meaning missing\n");
+        return TEST_FAIL;
+    }
+    if (wcsstr(&g_out[0], L"DC-DC状态: 0x01 (工作)") == NULL) {
+        printf("[FAIL] test_report: dcdc meaning missing\n");
+        return TEST_FAIL;
+    }
+    if (wcsstr(&g_out[0], L"挡位: 0x0E (自动D挡, 挡位有效, 无驱动力, 无制动力)") == NULL) {
+        printf("[FAIL] test_report: gear meaning missing\n");
+        return TEST_FAIL;
+    }
 
     return TEST_PASS;
 }
@@ -520,6 +541,14 @@ static int32_t test_report_2016_full(void)
     }
     if (wcsstr(&g_out[0], L"电机控制器直流母线电流: 10500 (0x2904) = 50.0 A") == NULL) {
         printf("[FAIL] test_2016_full: motor bus current missing\n");
+        return TEST_FAIL;
+    }
+    if (wcsstr(&g_out[0], L"电机状态: 0x01 (耗电)") == NULL) {
+        printf("[FAIL] test_2016_full: motor status meaning missing\n");
+        return TEST_FAIL;
+    }
+    if (wcsstr(&g_out[0], L"最高报警等级: 1 (1级故障") == NULL) {
+        printf("[FAIL] test_2016_full: alarm level meaning missing\n");
         return TEST_FAIL;
     }
     if (wcsstr(&g_out[0], L"电池单体电压最高值: 3650 (0x0E42) = 3.650 V") == NULL) {
