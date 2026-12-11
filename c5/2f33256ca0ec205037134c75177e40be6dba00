@@ -1,0 +1,57 @@
+tools/dbgterm/tool_dbgterm.c
+  s_6ec8c668b5ee1e::t_58ded4950e734e 133-141
+  s_6ec8c668b5ee1e::t_c1f8ed4fc8f536 167-191
+  s_6ec8c668b5ee1e::t_f5309b19ca771e 2119-2144
+  s_6ec8c668b5ee1e::t_6eecfd9ac5b741 948,951-953
+  s_6ec8c668b5ee1e::t_c63cde104c2b4f 220-222
+  s_6ec8c668b5ee1e::t_eda245466a0298 390
+  s_6ec8c668b5ee1e::t_bf43cdf997b2ab 673-697
+  s_6ec8c668b5ee1e::t_8da7260be740e8 53
+  s_6ec8c668b5ee1e::t_279d407167c5b0 254-255
+  s_6ec8c668b5ee1e::t_1b76223b8c13e0 748-784
+  s_6ec8c668b5ee1e::t_46feda72b62980 35-38
+  s_6ec8c668b5ee1e::t_1007badef7f97a 476,803-947,949-950,954-1038
+  s_6ec8c668b5ee1e::t_b0a94b62e1b687 477-520
+  s_6ec8c668b5ee1e::t_95e5011d7ef836 657-661
+tools/dbgterm/adb_core.c
+  s_6ec8c668b5ee1e::t_385611f12a7cf0 67
+  s_6ec8c668b5ee1e::t_d15e1b5cf6aa66 246-274
+  s_6ec8c668b5ee1e::t_6b030de9b3a005 282-283
+  s_6ec8c668b5ee1e::t_0de5233e8e3676 422-423
+  s_6ec8c668b5ee1e::t_de63336e1793bc 533,541-547,550-554
+  s_6ec8c668b5ee1e::t_ff96a8014123ac 640
+  s_6ec8c668b5ee1e::t_5699e7fb50011d 245
+CHANGELOG.md
+  s_6ec8c668b5ee1e::t_8650311aaa89b8 5-27
+tools/gb32960/build.bat
+  s_6ec8c668b5ee1e::t_ea4f4705e9ea9e 42,50,55
+tools/dbgterm/tests/test_adb_core.c
+  s_6ec8c668b5ee1e::t_703becc398e89c 315-403,415
+  s_6ec8c668b5ee1e::t_e04df915deb675 1-314,404-414,416-424
+build.bat
+  s_6ec8c668b5ee1e::t_ea4f4705e9ea9e 20,25,58,68,73,80,85,92,97,104,109
+tools/dbgterm/build.bat
+  s_6ec8c668b5ee1e::t_ea4f4705e9ea9e 51,59,64,69,74,79,84,89,94
+version.h
+  s_6ec8c668b5ee1e::t_ca718c38b79c64 17-18,21-22
+tools/dbgterm/tests/test_adb_live.c
+  s_6ec8c668b5ee1e::t_e14454663ede30 76
+tools/hexascii/build.bat
+  s_6ec8c668b5ee1e::t_ea4f4705e9ea9e 41,49,54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c52f33256ca0ec205037134c75177e40be6dba00",
+  "prompts": {},
+  "sessions": {
+    "s_6ec8c668b5ee1e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4634b95e-8dd0-451c-9050-4e05c2830dcb",
+        "model": "deepseek-v4-1-flash-261017"
+      },
+      "human_author": "herongshun <herongshun@yaxon.com>"
+    }
+  }
+}
