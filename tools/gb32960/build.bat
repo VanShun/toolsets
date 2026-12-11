@@ -39,7 +39,7 @@ if exist res\app_res.o set RES_ARG=res\app_res.o
     gb_records.c ^
     framework\ui_common.c %RES_ARG% ^
     %LIBS%
-if errorlevel 1 (
+if not "%ERRORLEVEL%"=="0" (
     echo [ERROR] application build failed.
     exit /b 1
 )
@@ -47,12 +47,12 @@ echo       [OK] %OUT%\gb32960.exe
 
 echo [3/3] building and running unit tests ...
 %CC% %CFLAGS% -I. -o %OUT%\test_gb32960.exe tests\test_gb32960.c gb32960.c
-if errorlevel 1 (
+if not "%ERRORLEVEL%"=="0" (
     echo [ERROR] unit test build failed.
     exit /b 1
 )
 %OUT%\test_gb32960.exe
-if errorlevel 1 (
+if not "%ERRORLEVEL%"=="0" (
     echo [ERROR] unit tests failed.
     exit /b 1
 )

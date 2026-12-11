@@ -17,12 +17,12 @@ if not exist %RES% mkdir %RES%
 
 echo [1/4] generating icon resource ...
 python scripts\make_icon.py
-if errorlevel 1 (
+if not "%ERRORLEVEL%"=="0" (
     echo [ERROR] icon generation failed.
     exit /b 1
 )
 %WINDRES% -I. %RES%\app.rc -O coff -o %RES%\app_res.o
-if errorlevel 1 (
+if not "%ERRORLEVEL%"=="0" (
     echo [ERROR] windres failed.
     exit /b 1
 )
@@ -55,7 +55,7 @@ rem --- To add a tool: append its module sources to the list below ---
     tools\dbgterm\dbg_filter.c ^
     %RES%\app_res.o ^
     %LIBS%
-if errorlevel 1 (
+if not "%ERRORLEVEL%"=="0" (
     echo [ERROR] application build failed.
     exit /b 1
 )
@@ -65,48 +65,48 @@ echo [3/4] building unit tests ...
 %CC% %CFLAGS% -Itools\hexascii -o %OUT%\test_hex_conv.exe ^
     tools\hexascii\tests\test_hex_conv.c ^
     tools\hexascii\hex_conv.c
-if errorlevel 1 (
+if not "%ERRORLEVEL%"=="0" (
     echo [ERROR] unit test build failed.
     exit /b 1
 )
 %OUT%\test_hex_conv.exe
-if errorlevel 1 (
+if not "%ERRORLEVEL%"=="0" (
     echo [ERROR] unit tests failed.
     exit /b 1
 )
 %CC% %CFLAGS% -Itools\dbgterm -o %OUT%\test_dbg_frame.exe ^
     tools\dbgterm\tests\test_dbg_frame.c ^
     tools\dbgterm\dbg_frame.c
-if errorlevel 1 (
+if not "%ERRORLEVEL%"=="0" (
     echo [ERROR] unit test build failed.
     exit /b 1
 )
 %OUT%\test_dbg_frame.exe
-if errorlevel 1 (
+if not "%ERRORLEVEL%"=="0" (
     echo [ERROR] unit tests failed.
     exit /b 1
 )
 %CC% %CFLAGS% -Itools\dbgterm -o %OUT%\test_dbg_filter.exe ^
     tools\dbgterm\tests\test_dbg_filter.c ^
     tools\dbgterm\dbg_filter.c
-if errorlevel 1 (
+if not "%ERRORLEVEL%"=="0" (
     echo [ERROR] unit test build failed.
     exit /b 1
 )
 %OUT%\test_dbg_filter.exe
-if errorlevel 1 (
+if not "%ERRORLEVEL%"=="0" (
     echo [ERROR] unit tests failed.
     exit /b 1
 )
 %CC% %CFLAGS% -Itools\gb32960 -o %OUT%\test_gb32960.exe ^
     tools\gb32960\tests\test_gb32960.c ^
     tools\gb32960\gb32960.c
-if errorlevel 1 (
+if not "%ERRORLEVEL%"=="0" (
     echo [ERROR] unit test build failed.
     exit /b 1
 )
 %OUT%\test_gb32960.exe
-if errorlevel 1 (
+if not "%ERRORLEVEL%"=="0" (
     echo [ERROR] unit tests failed.
     exit /b 1
 )

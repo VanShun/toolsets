@@ -64,6 +64,7 @@ static HANDLE              g_adb_stderr_rd = NULL;               /**< 子进程s
 static HANDLE              g_adb_hthread_out = NULL;             /**< stdout读线程句柄 */
 static HANDLE              g_adb_hthread_err = NULL;             /**< stderr读线程句柄 */
 static DBG_SOURCE_RX_T    *g_adb_p_rx = NULL;                    /**< 接收环形缓冲(调用方持有) */
+static DBG_SOURCE_RX_T    *g_adb_p_rx_saved = NULL;              /**< 接收缓冲原始指针(重登cleanup后恢复复用) */
 static DBG_SOURCE_STATUS_FN g_adb_pfn_status = NULL;             /**< 状态回调 */
 static void                *g_adb_p_user = NULL;                 /**< 状态回调用户指针 */
 static wchar_t             g_adb_last_err[ADB_ERR_MSG_MAX] = {0};/**< 最近错误消息(CS保护) */
@@ -242,12 +243,44 @@ static uint32_t __stdcall adb_read_thread(void *p_arg)
 }
 
 /**
+ * @brief   取消读线程上阻塞中的同步读(动态加载CancelSynchronousIo, XP下静默跳过)
+ *          adb.exe退出后若其server孙进程继承了管道写端, ReadFile不会EOF,
+ *          读线程会永久阻塞, 必须主动取消才能收尸重登
+ * @param   无
+ * @return  无
+ */
+static void adb_kick_readers(void)
+{
+    typedef BOOL (WINAPI *ADB_CANCEL_IO_FN)(HANDLE);
+
+    static ADB_CANCEL_IO_FN pfn_cancel = NULL;
+    static uint8_t loaded = 0u;
+
+    if (loaded == 0u) {
+        loaded = 1u;
+        pfn_cancel = (ADB_CANCEL_IO_FN)(void *)GetProcAddress(
+            GetModuleHandleW(L"kernel32"), "CancelSynchronousIo");
+    }
+    if (pfn_cancel == NULL) {
+        return;
+    }
+    if (g_adb_hthread_out != NULL) {
+        (void)pfn_cancel(g_adb_hthread_out);
+    }
+    if (g_adb_hthread_err != NULL) {
+        (void)pfn_cancel(g_adb_hthread_err);
+    }
+}
+
+/**
  * @brief   关闭子进程与全部句柄并复位状态(须持 g_adb_cs 或 open/close单线程入口)
  * @param   无
  * @return  无
  */
 static void adb_cleanup(void)
 {
+    adb_kick_readers();   /* 先取消阻塞中的管道读, 保证读线程及时收尸 */
+
     if (g_adb_stdin_wr != NULL) {
         (void)CloseHandle(g_adb_stdin_wr);
         g_adb_stdin_wr = NULL;
@@ -386,6 +419,8 @@ static int32_t adb_spawn_locked(void)
         h_err_wr = NULL;
 
         g_adb_state = ADB_STATE_CONNECTED;
+        /* 重登路径: adb_cleanup已将g_adb_p_rx置空, 此处恢复, 否则重登后数据全丢 */
+        g_adb_p_rx = g_adb_p_rx_saved;
 
         thread_ret = _beginthreadex(NULL, 0u, &adb_read_thread,
                                     (void *)&g_adb_arg_out, 0u, NULL);
@@ -495,6 +530,7 @@ static uint32_t __stdcall adb_relogin_thread(void *p_arg)
     while (g_adb_user_close == 0u) {
         uint32_t waited = 0u;
         uint8_t need_reconnect = 0u;
+        uint8_t proc_dead = 0u;
 
         Sleep(ADB_RELOGIN_TICK_MS);
         EnterCriticalSection(&g_adb_cs);
@@ -502,8 +538,20 @@ static uint32_t __stdcall adb_relogin_thread(void *p_arg)
             LeaveCriticalSection(&g_adb_cs);
             goto done;
         }
+        /* 进程存活性巡检: 管道写端被adb server孙进程持有时读线程等不到EOF,
+           以进程句柄退出信号直接判定异常断开(否则状态机永远停在CONNECTED) */
+        if ((g_adb_state == ADB_STATE_CONNECTED) && (g_adb_proc != NULL) &&
+            (WaitForSingleObject(g_adb_proc, 0u) == WAIT_OBJECT_0)) {
+            g_adb_state = ADB_STATE_RELOGIN;
+            proc_dead = 1u;
+        }
         need_reconnect = (uint8_t)((g_adb_state != ADB_STATE_CONNECTED) ? 1u : 0u);
         LeaveCriticalSection(&g_adb_cs);
+        if (proc_dead != 0u) {
+            adb_kick_readers();
+            adb_notify_status((uint32_t)DBG_SOURCE_EVT_RELOGIN,
+                              L"adb进程异常退出, 自动重登已调度");
+        }
         if (need_reconnect == 0u) {
             continue;   /* 连接正常: 继续巡检 */
         }
@@ -589,6 +637,7 @@ static int32_t adb_open(const void *p_cfg, DBG_SOURCE_STATUS_FN pfn_status, void
     }
     g_adb_cfg_saved = *p_adb;
     g_adb_p_rx = p_adb->p_rx;
+    g_adb_p_rx_saved = p_adb->p_rx;
     g_adb_pfn_status = pfn_status;
     g_adb_p_user = p_user;
     g_adb_last_err[0] = L'\0';

@@ -48,7 +48,7 @@ if exist res\app_res.o set RES_ARG=res\app_res.o
     dbg_filter.c ^
     framework\ui_common.c framework\ui_menu.c %RES_ARG% ^
     %LIBS%
-if errorlevel 1 (
+if not "%ERRORLEVEL%"=="0" (
     echo [ERROR] application build failed.
     exit /b 1
 )
@@ -56,42 +56,42 @@ echo       [OK] %OUT%\dbgterm.exe
 
 echo [3/3] building and running unit tests ...
 %CC% %CFLAGS% -I. -o %OUT%\test_dbg_frame.exe tests\test_dbg_frame.c dbg_frame.c
-if errorlevel 1 (
+if not "%ERRORLEVEL%"=="0" (
     echo [ERROR] test_dbg_frame build failed.
     exit /b 1
 )
 %OUT%\test_dbg_frame.exe
-if errorlevel 1 (
+if not "%ERRORLEVEL%"=="0" (
     echo [ERROR] test_dbg_frame failed.
     exit /b 1
 )
 %CC% %CFLAGS% -I. -o %OUT%\test_dbg_filter.exe tests\test_dbg_filter.c dbg_filter.c
-if errorlevel 1 (
+if not "%ERRORLEVEL%"=="0" (
     echo [ERROR] test_dbg_filter build failed.
     exit /b 1
 )
 %OUT%\test_dbg_filter.exe
-if errorlevel 1 (
+if not "%ERRORLEVEL%"=="0" (
     echo [ERROR] test_dbg_filter failed.
     exit /b 1
 )
 %CC% %CFLAGS% -I. -o %OUT%\test_adb_core.exe tests\test_adb_core.c adb_core.c dbg_source.c -luser32
-if errorlevel 1 (
+if not "%ERRORLEVEL%"=="0" (
     echo [ERROR] test_adb_core build failed.
     exit /b 1
 )
 %OUT%\test_adb_core.exe
-if errorlevel 1 (
+if not "%ERRORLEVEL%"=="0" (
     echo [ERROR] test_adb_core failed.
     exit /b 1
 )
 %CC% %CFLAGS% -I. -o %OUT%\test_proto_cap.exe tests\test_proto_cap.c proto_cap.c -luser32
-if errorlevel 1 (
+if not "%ERRORLEVEL%"=="0" (
     echo [ERROR] test_proto_cap build failed.
     exit /b 1
 )
 %OUT%\test_proto_cap.exe
-if errorlevel 1 (
+if not "%ERRORLEVEL%"=="0" (
     echo [ERROR] test_proto_cap failed.
     exit /b 1
 )

@@ -38,7 +38,7 @@ if exist res\app_res.o set RES_ARG=res\app_res.o
     hex_conv.c ^
     framework\ui_common.c %RES_ARG% ^
     %LIBS%
-if errorlevel 1 (
+if not "%ERRORLEVEL%"=="0" (
     echo [ERROR] application build failed.
     exit /b 1
 )
@@ -46,12 +46,12 @@ echo       [OK] %OUT%\hexascii.exe
 
 echo [3/3] building and running unit tests ...
 %CC% %CFLAGS% -I. -o %OUT%\test_hex_conv.exe tests\test_hex_conv.c hex_conv.c
-if errorlevel 1 (
+if not "%ERRORLEVEL%"=="0" (
     echo [ERROR] unit test build failed.
     exit /b 1
 )
 %OUT%\test_hex_conv.exe
-if errorlevel 1 (
+if not "%ERRORLEVEL%"=="0" (
     echo [ERROR] unit tests failed.
     exit /b 1
 )

@@ -73,7 +73,7 @@ static void live_status_cb(uint32_t event, const wchar_t *p_msg, void *p_user)
 int main(int argc, char *argv[])
 {
     const DBG_SOURCE_T *p_src = NULL;
-    DBG_SOURCE_RX_T rx;
+    static DBG_SOURCE_RX_T rx;   /* 4MB级缓冲: 必须静态, 栈上会溢出 */
     ADB_CFG_T cfg;
     uint8_t buf[LIVE_DRAIN_MAX];
     uint32_t seconds = 20u;

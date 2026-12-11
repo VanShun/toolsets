@@ -32,6 +32,10 @@
 #define TOOL_DBG_IDC_ED_RX         2010u  /**< 接收区(RichEdit/EDIT只读) */
 #define TOOL_DBG_IDC_ED_TX         2011u  /**< 发送输入框 */
 #define TOOL_DBG_IDC_CK_APPEND     2015u  /**< 发送追加回车开关(发送行内) */
+#define TOOL_DBG_IDC_ED_FIND       2016u  /**< 查找输入框(Ctrl+F) */
+#define TOOL_DBG_IDC_BTN_FIND_PREV 2105u  /**< 查找: 上一个 */
+#define TOOL_DBG_IDC_BTN_FIND_NEXT 2106u  /**< 查找: 下一个 */
+#define TOOL_DBG_IDC_BTN_FIND_CLOSE 2107u /**< 查找: 关闭查找条 */
 
 /* 自绘按钮逻辑ID */
 #define TOOL_DBG_IDC_BTN_SEND      2104u  /**< 发送 */
@@ -46,6 +50,7 @@
 #define TOOL_DBG_MID_FILTERWIN     3012u  /**< 视图-过滤窗口(独立) */
 #define TOOL_DBG_MID_STRIPDEV      3016u  /**< 视图-精简设备时间戳 */
 #define TOOL_DBG_MID_COLORWIN      3017u  /**< 视图-多彩关键字(独立配置窗) */
+#define TOOL_DBG_MID_FIND          3019u  /**< 视图-查找(Ctrl+F) */
 #define TOOL_DBG_MID_PROTO         3018u  /**< 扩展-协议解析(独立窗口) */
 #define TOOL_DBG_MID_ABOUT         3011u  /**< 帮助-关于 */
 #define TOOL_DBG_MID_SAVE_NOW      3013u  /**< 文件-立即保存 */
@@ -125,6 +130,15 @@
 #define TOOL_DBG_COLOR_LINE_LIMIT 150u                     /**< 单拍着色行数上限(洪峰降级) */
 #define TOOL_DBG_TRIM_HARD_MULT  16u                       /**< 上滚浏览不裁剪倍数(超过强制回底防内存无限增长) */
 
+/* 输出查找(Ctrl+F): 查找条与高亮 */
+#define TOOL_DBG_FIND_H            30u    /**< 查找条高度 */
+#define TOOL_DBG_FIND_BTN_W        72u    /**< 查找按钮宽度 */
+#define TOOL_DBG_FIND_BTN_GAP      6u     /**< 查找按钮间距 */
+#define TOOL_DBG_FIND_TEXT_MAX     128u   /**< 查找关键字宽字符上限 */
+#define TOOL_DBG_CFM_BACKCOLOR     0x04000000u  /**< 字符背景色掩码 */
+#define TOOL_DBG_CFE_AUTOBACKCOLOR 0x04000000u  /**< 自动背景色效果(清除高亮用) */
+#define TOOL_DBG_FIND_HILITE_CLR   0x0000FFFFu  /**< 命中高亮底色(黄, 0x00BBGGRR) */
+
 /* -------------------------------------------------------------------------- */
 /*  内部类型                                                                    */
 /* -------------------------------------------------------------------------- */
@@ -149,6 +163,31 @@ typedef struct TOOL_CHARRANGE_TAG
     LONG      cpMin;                  /**< 选区首字符索引 */
     LONG      cpMax;                  /**< 选区尾字符索引 */
 } TOOL_CHARRANGE_T;
+
+/** RichEdit字符格式2(CHARFORMAT2W布局: 含背景色, 查找高亮用) */
+typedef struct TOOL_CF2_TAG
+{
+    UINT      cbSize;                 /**< 结构大小 */
+    DWORD     dwMask;                 /**< 有效字段掩码 */
+    DWORD     dwEffects;              /**< 字符效果 */
+    LONG      yHeight;                /**< 字高 */
+    LONG      yOffset;                /**< 基线偏移 */
+    COLORREF  crTextColor;            /**< 文字色 */
+    BYTE      bCharSet;               /**< 字符集 */
+    BYTE      bPitchAndFamily;        /**< 字族 */
+    wchar_t   szFaceName[LF_FACESIZE]; /**< 字体名 */
+    WORD      wWeight;                /**< 字重 */
+    short     sSpacing;               /**< 字符间距 */
+    COLORREF  crBackColor;            /**< 背景色 */
+    LCID      lcid;                   /**< 语言 */
+    DWORD     dwReserved;             /**< 保留 */
+    short     sStyle;                 /**< 样式 */
+    WORD      wKerning;               /**< 字距调整 */
+    BYTE      bUnderlineType;         /**< 下划线类型 */
+    BYTE      bAnimation;             /**< 动画 */
+    BYTE      bRevAuthor;             /**< 修订作者 */
+    BYTE      bReserved1;             /**< 保留 */
+} TOOL_CF2_T;
 
 /* -------------------------------------------------------------------------- */
 /*  模块内部全局变量                                                           */
@@ -178,6 +217,9 @@ static wchar_t   g_tool_status_text[160] = {0};            /**< 状态栏首格�
 static uint8_t   g_tool_use_rich = 0u;                     /**< 接收区为RichEdit标志 */
 static uint32_t  g_tool_color_tick_lines = 0u;             /**< 本拍已着色行数(洪峰降级) */
 static uint8_t   g_tool_standalone = 0u;                   /**< 1=独立运行(无owner, 关闭即退出进程) */
+static uint8_t   g_tool_find_show = 0u;                    /**< 1=查找条可见 */
+static WNDPROC   g_tool_rx_orig_proc = NULL;               /**< 接收区原窗口过程(Ctrl+F子类化) */
+static WNDPROC   g_tool_find_orig_proc = NULL;             /**< 查找输入框原窗口过程(回车/ESC) */
 
 static const uint32_t g_tool_cache_table[TOOL_DBG_CACHE_COUNT] =
 {
@@ -209,6 +251,8 @@ static uint32_t  g_color_kw_count = 0u;
 /* -------------------------------------------------------------------------- */
 static void tool_status_cb(uint32_t event, const wchar_t *p_msg, void *p_user);
 static void tool_on_send(HWND hwnd);
+static int32_t tool_find_ci(const wchar_t *p_line, const wchar_t *p_kw, uint32_t from);
+static void tool_layout(HWND hwnd);
 static void tool_rx_apply_charcolor(HWND h_rx, uint32_t color);
 static void tool_rebuild_color_words(void);
 
@@ -343,6 +387,7 @@ static void tool_create_menu(HWND hwnd)
     (void)AppendMenuW(h_view, MF_STRING, (UINT_PTR)TOOL_DBG_MID_TS, L"时间戳");
     (void)AppendMenuW(h_view, MF_STRING, (UINT_PTR)TOOL_DBG_MID_PAUSE, L"暂停显示");
     (void)AppendMenuW(h_view, MF_STRING, (UINT_PTR)TOOL_DBG_MID_CLEAR, L"清空显示");
+    (void)AppendMenuW(h_view, MF_STRING, (UINT_PTR)TOOL_DBG_MID_FIND, L"查找…\tCtrl+F");
     (void)AppendMenuW(h_view, MF_SEPARATOR, 0u, NULL);
     (void)AppendMenuW(h_view, MF_STRING, (UINT_PTR)TOOL_DBG_MID_FILTERWIN, L"过滤窗口");
     (void)AppendMenuW(h_view, MF_STRING, (UINT_PTR)TOOL_DBG_MID_COLORWIN, L"多彩关键字…");
@@ -427,6 +472,51 @@ static void tool_sync_menu_checks(HWND hwnd, HMENU h_menu)
 /* -------------------------------------------------------------------------- */
 /*  内部私有函数: 控件创建与布局                                                */
 /* -------------------------------------------------------------------------- */
+
+/**
+ * @brief   接收区子类化过程: 拦截 Ctrl+F 弹出查找条(其余消息透传)
+ * @param   h   控件句柄
+ * @param   msg 消息
+ * @param   wp  参数1
+ * @param   lp  参数2
+ * @return  处理结果
+ */
+static LRESULT CALLBACK tool_rx_key_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
+{
+    if ((msg == WM_KEYDOWN) && (wp == (WPARAM)0x46) &&
+        ((GetKeyState(VK_CONTROL) & 0x8000) != 0)) {
+        (void)PostMessageW(GetParent(h), WM_COMMAND, (WPARAM)TOOL_DBG_MID_FIND, 0);
+        return 0;
+    }
+
+    return CallWindowProcW(g_tool_rx_orig_proc, h, msg, wp, lp);
+}
+
+/**
+ * @brief   查找输入框子类化过程: 回车=下一个 / ESC=关闭查找条
+ * @param   h   控件句柄
+ * @param   msg 消息
+ * @param   wp  参数1
+ * @param   lp  参数2
+ * @return  处理结果
+ */
+static LRESULT CALLBACK tool_find_key_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
+{
+    if (msg == WM_CHAR) {
+        if (wp == (WPARAM)0x0D) {
+            (void)PostMessageW(GetParent(h), WM_COMMAND,
+                               (WPARAM)TOOL_DBG_IDC_BTN_FIND_NEXT, 0);
+            return 0;
+        }
+        if (wp == (WPARAM)0x1B) {
+            (void)PostMessageW(GetParent(h), WM_COMMAND,
+                               (WPARAM)TOOL_DBG_IDC_BTN_FIND_CLOSE, 0);
+            return 0;
+        }
+    }
+
+    return CallWindowProcW(g_tool_find_orig_proc, h, msg, wp, lp);
+}
 
 /**
  * @brief   创建子控件通用封装(位置尺寸为占位值, 实际由 tool_layout 统一排布)
@@ -564,6 +654,11 @@ static void tool_create_controls(HWND hwnd)
     if ((h_rx != NULL) && (g_tool_use_rich != 0u)) {
         (void)SendMessageW(h_rx, EM_SETREADONLY, (WPARAM)TRUE, (LPARAM)0);
     }
+    if (h_rx != NULL) {
+        /* Ctrl+F 搜索: 接收区子类化拦截 */
+        g_tool_rx_orig_proc = (WNDPROC)GetWindowLongW(h_rx, GWL_WNDPROC);
+        (void)SetWindowLongW(h_rx, GWL_WNDPROC, (LONG)tool_rx_key_proc);
+    }
 
     /* 发送输入 */
     (void)tool_create_child(hwnd, L"EDIT", L"",
@@ -574,6 +669,31 @@ static void tool_create_controls(HWND hwnd)
     /* 开关控件: 时间戳/暂停显示经视图菜单(无界面控件), 此处仅发送行的加回车 */
     (void)tool_create_child(hwnd, L"BUTTON", L"发送加回车",
                             (uint32_t)BS_AUTOCHECKBOX, TOOL_DBG_IDC_CK_APPEND, UI_FONT_KIND_BTN);
+
+    /* 查找条(Ctrl+F 弹出, 默认隐藏): [关键字][上一个][下一个][关闭] */
+    {
+        HWND h_find_ed = tool_create_child(hwnd, L"EDIT", L"",
+                                           (uint32_t)(ES_AUTOHSCROLL | WS_BORDER),
+                                           TOOL_DBG_IDC_ED_FIND, UI_FONT_KIND_EDIT);
+
+        (void)tool_create_child(hwnd, L"BUTTON", L"上一个",
+                                (uint32_t)BS_PUSHBUTTON, TOOL_DBG_IDC_BTN_FIND_PREV,
+                                UI_FONT_KIND_BTN);
+        (void)tool_create_child(hwnd, L"BUTTON", L"下一个",
+                                (uint32_t)BS_PUSHBUTTON, TOOL_DBG_IDC_BTN_FIND_NEXT,
+                                UI_FONT_KIND_BTN);
+        (void)tool_create_child(hwnd, L"BUTTON", L"关闭",
+                                (uint32_t)BS_PUSHBUTTON, TOOL_DBG_IDC_BTN_FIND_CLOSE,
+                                UI_FONT_KIND_BTN);
+        (void)ShowWindow(GetDlgItem(hwnd, (int)TOOL_DBG_IDC_ED_FIND), SW_HIDE);
+        (void)ShowWindow(GetDlgItem(hwnd, (int)TOOL_DBG_IDC_BTN_FIND_PREV), SW_HIDE);
+        (void)ShowWindow(GetDlgItem(hwnd, (int)TOOL_DBG_IDC_BTN_FIND_NEXT), SW_HIDE);
+        (void)ShowWindow(GetDlgItem(hwnd, (int)TOOL_DBG_IDC_BTN_FIND_CLOSE), SW_HIDE);
+        if (h_find_ed != NULL) {
+            g_tool_find_orig_proc = (WNDPROC)GetWindowLongW(h_find_ed, GWL_WNDPROC);
+            (void)SetWindowLongW(h_find_ed, GWL_WNDPROC, (LONG)tool_find_key_proc);
+        }
+    }
 
     /* 接收区文本上限(接收缓存档位从ini加载) */
     g_tool_cache_kb = dbg_conf_get_uint(L"View", L"RxCacheKB", 256u);
@@ -625,11 +745,43 @@ static void tool_layout(HWND hwnd)
         return;   /* 纵向空间不足, 保持上次布局 */
     }
 
-    /* 接收区(弹性主体) */
-    (void)MoveWindow(GetDlgItem(hwnd, (int)TOOL_DBG_IDC_ED_RX),
-                     (int)TOOL_DBG_MARGIN, (int)TOOL_DBG_RX_Y,
-                     (int)(cw - (TOOL_DBG_MARGIN * 2u)),
-                     (int)(tx_y - TOOL_DBG_ROW_GAP - TOOL_DBG_RX_Y), TRUE);
+    /* 接收区(弹性主体); 查找条可见时在发送行上方让出一行 */
+    {
+        uint32_t rx_bottom = (tx_y - TOOL_DBG_ROW_GAP);
+        uint32_t find_y = 0u;
+
+        if (g_tool_find_show != 0u) {
+            uint32_t candidate = (tx_y - TOOL_DBG_ROW_GAP - TOOL_DBG_FIND_H);
+
+            if (candidate > (TOOL_DBG_RX_Y + 60u)) {
+                find_y = candidate;
+                rx_bottom = (find_y - TOOL_DBG_ROW_GAP);
+            }
+        }
+        (void)MoveWindow(GetDlgItem(hwnd, (int)TOOL_DBG_IDC_ED_RX),
+                         (int)TOOL_DBG_MARGIN, (int)TOOL_DBG_RX_Y,
+                         (int)(cw - (TOOL_DBG_MARGIN * 2u)),
+                         (int)(rx_bottom - TOOL_DBG_RX_Y), TRUE);
+        if (find_y != 0u) {
+            uint32_t bx = (cw - TOOL_DBG_MARGIN - TOOL_DBG_FIND_BTN_W);
+
+            (void)MoveWindow(GetDlgItem(hwnd, (int)TOOL_DBG_IDC_BTN_FIND_CLOSE),
+                             (int)bx, (int)find_y, (int)TOOL_DBG_FIND_BTN_W,
+                             (int)TOOL_DBG_FIND_H, TRUE);
+            bx = (bx - TOOL_DBG_FIND_BTN_GAP - TOOL_DBG_FIND_BTN_W);
+            (void)MoveWindow(GetDlgItem(hwnd, (int)TOOL_DBG_IDC_BTN_FIND_NEXT),
+                             (int)bx, (int)find_y, (int)TOOL_DBG_FIND_BTN_W,
+                             (int)TOOL_DBG_FIND_H, TRUE);
+            bx = (bx - TOOL_DBG_FIND_BTN_GAP - TOOL_DBG_FIND_BTN_W);
+            (void)MoveWindow(GetDlgItem(hwnd, (int)TOOL_DBG_IDC_BTN_FIND_PREV),
+                             (int)bx, (int)find_y, (int)TOOL_DBG_FIND_BTN_W,
+                             (int)TOOL_DBG_FIND_H, TRUE);
+            (void)MoveWindow(GetDlgItem(hwnd, (int)TOOL_DBG_IDC_ED_FIND),
+                             (int)TOOL_DBG_MARGIN, (int)(find_y + 2u),
+                             (int)(bx - TOOL_DBG_FIND_BTN_GAP - TOOL_DBG_MARGIN),
+                             (int)(TOOL_DBG_CTRL_H), TRUE);
+        }
+    }
 
     /* 发送行: [发送输入延伸][加回车][发送] 贴右 */
     g_tool_btn_rects[0].right = (LONG)(cw - TOOL_DBG_MARGIN);
@@ -646,6 +798,242 @@ static void tool_layout(HWND hwnd)
                      (int)TOOL_DBG_TX_H, TRUE);
 
     InvalidateRect(hwnd, NULL, FALSE);
+}
+
+/* -------------------------------------------------------------------------- */
+/*  内部私有函数: 输出查找(Ctrl+F)                                             */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * @brief   富文本位置 -> 文本缓冲偏移(RichEdit内CRLF计1字符, 取回文本计2)
+ * @param   p_text 文本缓冲
+ * @param   len    缓冲长度
+ * @param   rich   富文本位置
+ * @return  对应缓冲偏移(越界返回len)
+ */
+static uint32_t tool_find_rich_to_buf(const wchar_t *p_text, uint32_t len,
+                                      uint32_t rich)
+{
+    uint32_t i = 0u;
+    uint32_t r = 0u;
+
+    while (i < len) {
+        if (r >= rich) {
+            return i;
+        }
+        if ((p_text[i] == L'\r') && ((i + 1u) < len) && (p_text[i + 1u] == L'\n')) {
+            i += 2u;
+        } else {
+            i++;
+        }
+        r++;
+    }
+
+    return len;
+}
+
+/**
+ * @brief   清除接收区全部查找高亮(恢复自动背景色, 保留用户选区)
+ * @param   hwnd 主窗口句柄
+ * @return  无
+ */
+static void tool_find_clear_hilite(HWND hwnd)
+{
+    HWND h_rx = GetDlgItem(hwnd, (int)TOOL_DBG_IDC_ED_RX);
+    TOOL_CF2_T cf;
+    TOOL_CHARRANGE_T sel;
+
+    if ((g_tool_use_rich == 0u) || (h_rx == NULL)) {
+        return;
+    }
+    memset(&cf, 0, sizeof(cf));
+    memset(&sel, 0, sizeof(sel));
+    cf.cbSize = (UINT)sizeof(cf);
+    cf.dwMask = TOOL_DBG_CFM_BACKCOLOR;
+    cf.dwEffects = TOOL_DBG_CFE_AUTOBACKCOLOR;
+    (void)SendMessageW(h_rx, TOOL_DBG_EM_EXGETSEL, 0u, (LPARAM)&sel);
+    (void)SendMessageW(h_rx, WM_SETREDRAW, (WPARAM)FALSE, (LPARAM)0);
+    (void)SendMessageW(h_rx, EM_SETREADONLY, (WPARAM)FALSE, (LPARAM)0);
+    (void)SendMessageW(h_rx, EM_SETSEL, 0u, (LPARAM)-1);
+    (void)SendMessageW(h_rx, TOOL_DBG_EM_SETCHARFORMAT,
+                       (WPARAM)TOOL_DBG_SCF_SELECTION, (LPARAM)&cf);
+    (void)SendMessageW(h_rx, EM_SETSEL, (WPARAM)sel.cpMin, (LPARAM)sel.cpMax);
+    (void)SendMessageW(h_rx, EM_SETREADONLY, (WPARAM)TRUE, (LPARAM)0);
+    (void)SendMessageW(h_rx, WM_SETREDRAW, (WPARAM)TRUE, (LPARAM)0);
+    (void)InvalidateRect(h_rx, NULL, FALSE);
+}
+
+/**
+ * @brief   显示/隐藏查找条并重排布局
+ * @param   hwnd 主窗口句柄
+ * @param   show 1=显示; 0=隐藏(同时清除高亮)
+ * @return  无
+ */
+static void tool_find_show_bar(HWND hwnd, uint8_t show)
+{
+    HWND h_ed = GetDlgItem(hwnd, (int)TOOL_DBG_IDC_ED_FIND);
+    HWND h_rx = GetDlgItem(hwnd, (int)TOOL_DBG_IDC_ED_RX);
+    int cmd = (show != 0u) ? SW_SHOW : SW_HIDE;
+
+    g_tool_find_show = show;
+    (void)ShowWindow(h_ed, cmd);
+    (void)ShowWindow(GetDlgItem(hwnd, (int)TOOL_DBG_IDC_BTN_FIND_PREV), cmd);
+    (void)ShowWindow(GetDlgItem(hwnd, (int)TOOL_DBG_IDC_BTN_FIND_NEXT), cmd);
+    (void)ShowWindow(GetDlgItem(hwnd, (int)TOOL_DBG_IDC_BTN_FIND_CLOSE), cmd);
+    tool_layout(hwnd);
+    if (show != 0u) {
+        SetFocus(h_ed);
+        (void)SendMessageW(h_ed, EM_SETSEL, 0u, (LPARAM)-1);
+    } else {
+        tool_find_clear_hilite(hwnd);
+        if (h_rx != NULL) {
+            SetFocus(h_rx);
+        }
+    }
+}
+
+/**
+ * @brief   在接收区查找关键字: 高亮全部命中, 定位并选中当前命中
+ *          文本取自 WM_GETTEXT(CRLF=2), 选区用RichEdit计量(CRLF=1),
+ *          命中偏移经增量换算映射, 整体线性复杂度
+ * @param   hwnd    主窗口句柄
+ * @param   forward 1=下一个; 0=上一个
+ * @return  无
+ */
+static void tool_find_run(HWND hwnd, uint8_t forward)
+{
+    HWND h_rx = GetDlgItem(hwnd, (int)TOOL_DBG_IDC_ED_RX);
+    HWND h_ed = GetDlgItem(hwnd, (int)TOOL_DBG_IDC_ED_FIND);
+    wchar_t needle[TOOL_DBG_FIND_TEXT_MAX];
+    wchar_t status[160];
+    wchar_t *p_text = NULL;
+    uint32_t text_len = 0u;
+    uint32_t needle_len = 0u;
+    uint32_t start_buf = 0u;
+    uint32_t pos = 0u;
+    uint32_t last_scan = 0u;
+    uint32_t cr_seen = 0u;
+    uint32_t total = 0u;
+    uint32_t cur_idx = 0u;
+    uint32_t cur_rich = 0u;
+    uint32_t first_rich = 0u;
+    uint32_t last_rich = 0u;
+    TOOL_CHARRANGE_T sel;
+    TOOL_CF2_T cf;
+
+    if ((h_rx == NULL) || (h_ed == NULL)) {
+        return;
+    }
+    memset(&needle[0], 0, sizeof(needle));
+    (void)SendMessageW(h_ed, WM_GETTEXT, (WPARAM)TOOL_DBG_FIND_TEXT_MAX,
+                       (LPARAM)&needle[0]);
+    needle_len = (uint32_t)lstrlenW(&needle[0]);
+    if (needle_len == 0u) {
+        tool_set_status(L"查找: 请输入关键字");
+        return;
+    }
+    text_len = (uint32_t)SendMessageW(h_rx, WM_GETTEXTLENGTH, 0u, 0u);
+    if (text_len == 0u) {
+        tool_set_status(L"查找: 接收区为空");
+        return;
+    }
+    p_text = (wchar_t *)HeapAlloc(GetProcessHeap(), 0u,
+                                  ((SIZE_T)text_len + 2u) * sizeof(wchar_t));
+    if (p_text == NULL) {
+        return;
+    }
+    (void)SendMessageW(h_rx, WM_GETTEXT, (WPARAM)(text_len + 1u), (LPARAM)p_text);
+    p_text[text_len] = L'\0';
+
+    /* 起点: 前进从选区尾起(避免重复命中当前项), 后退从选区首起 */
+    memset(&sel, 0, sizeof(sel));
+    (void)SendMessageW(h_rx, TOOL_DBG_EM_EXGETSEL, 0u, (LPARAM)&sel);
+    start_buf = tool_find_rich_to_buf(
+        p_text, text_len,
+        (forward != 0u) ? (uint32_t)sel.cpMax : (uint32_t)sel.cpMin);
+
+    /* 一次性: 清旧高亮 + 关重绘 + 临时解除只读(格式设置) */
+    memset(&cf, 0, sizeof(cf));
+    cf.cbSize = (UINT)sizeof(cf);
+    cf.dwMask = TOOL_DBG_CFM_BACKCOLOR;
+    cf.dwEffects = TOOL_DBG_CFE_AUTOBACKCOLOR;
+    (void)SendMessageW(h_rx, WM_SETREDRAW, (WPARAM)FALSE, (LPARAM)0);
+    (void)SendMessageW(h_rx, EM_SETREADONLY, (WPARAM)FALSE, (LPARAM)0);
+    (void)SendMessageW(h_rx, EM_SETSEL, 0u, (LPARAM)-1);
+    (void)SendMessageW(h_rx, TOOL_DBG_EM_SETCHARFORMAT,
+                       (WPARAM)TOOL_DBG_SCF_SELECTION, (LPARAM)&cf);
+
+    /* 逐命中: 增量换算(缓冲->富文本), 高亮并记录首/末及方向候选 */
+    for (;;) {
+        int32_t hit = tool_find_ci(p_text, &needle[0], pos);
+        uint32_t rich = 0u;
+        uint32_t i = 0u;
+
+        if (hit < 0) {
+            break;
+        }
+        for (i = last_scan; i < (uint32_t)hit; i++) {
+            if (p_text[i] == L'\r') {
+                cr_seen++;   /* CRLF两字符在RichEdit计1 */
+            }
+        }
+        last_scan = (uint32_t)hit;
+        rich = (uint32_t)hit - cr_seen;
+        total++;
+        if (total == 1u) {
+            first_rich = rich;
+        }
+        last_rich = rich;
+        if (forward != 0u) {
+            if ((cur_idx == 0u) && ((uint32_t)hit >= start_buf)) {
+                cur_idx = total;
+                cur_rich = rich;
+            }
+        } else {
+            if ((uint32_t)hit < start_buf) {
+                cur_idx = total;
+                cur_rich = rich;
+            }
+        }
+        /* 命中片段黄底高亮 */
+        memset(&cf, 0, sizeof(cf));
+        cf.cbSize = (UINT)sizeof(cf);
+        cf.dwMask = TOOL_DBG_CFM_BACKCOLOR;
+        cf.dwEffects = 0u;
+        cf.crBackColor = (COLORREF)TOOL_DBG_FIND_HILITE_CLR;
+        (void)SendMessageW(h_rx, EM_SETSEL, (WPARAM)rich,
+                           (LPARAM)(rich + needle_len));
+        (void)SendMessageW(h_rx, TOOL_DBG_EM_SETCHARFORMAT,
+                           (WPARAM)TOOL_DBG_SCF_SELECTION, (LPARAM)&cf);
+        pos = (uint32_t)hit + needle_len;
+    }
+
+    if (total == 0u) {
+        (void)SendMessageW(h_rx, EM_SETSEL, (WPARAM)sel.cpMin, (LPARAM)sel.cpMax);
+        (void)SendMessageW(h_rx, EM_SETREADONLY, (WPARAM)TRUE, (LPARAM)0);
+        (void)SendMessageW(h_rx, WM_SETREDRAW, (WPARAM)TRUE, (LPARAM)0);
+        (void)InvalidateRect(h_rx, NULL, FALSE);
+        (void)wsprintfW(&status[0], L"查找: 未找到 \"%s\"", &needle[0]);
+        tool_set_status(&status[0]);
+        (void)HeapFree(GetProcessHeap(), 0u, p_text);
+        return;
+    }
+
+    /* 候选兜底(环形): 前进无后继取首条; 后退无前驱取末条 */
+    if (cur_idx == 0u) {
+        cur_idx = (forward != 0u) ? 1u : total;
+        cur_rich = (forward != 0u) ? first_rich : last_rich;
+    }
+    (void)SendMessageW(h_rx, EM_SETSEL, (WPARAM)cur_rich,
+                       (LPARAM)(cur_rich + needle_len));
+    (void)SendMessageW(h_rx, EM_SETREADONLY, (WPARAM)TRUE, (LPARAM)0);
+    (void)SendMessageW(h_rx, WM_SETREDRAW, (WPARAM)TRUE, (LPARAM)0);
+    (void)SendMessageW(h_rx, TOOL_DBG_EM_SCROLLCARET, 0u, 0u);
+    (void)InvalidateRect(h_rx, NULL, FALSE);
+    (void)wsprintfW(&status[0], L"查找: 共 %u 处, 第 %u 处", (unsigned int)total,
+                    (unsigned int)cur_idx);
+    tool_set_status(&status[0]);
+    (void)HeapFree(GetProcessHeap(), 0u, p_text);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1726,6 +2114,32 @@ static LRESULT CALLBACK tool_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                     case TOOL_DBG_MID_CLEAR:
                     {
                         tool_on_clear(hwnd);
+                        break;
+                    }
+                    case TOOL_DBG_MID_FIND:
+                    {
+                        if (g_tool_find_show == 0u) {
+                            tool_find_show_bar(hwnd, 1u);
+                        } else {
+                            SetFocus(GetDlgItem(hwnd, (int)TOOL_DBG_IDC_ED_FIND));
+                            (void)SendMessageW(GetDlgItem(hwnd, (int)TOOL_DBG_IDC_ED_FIND),
+                                               EM_SETSEL, 0u, (LPARAM)-1);
+                        }
+                        break;
+                    }
+                    case TOOL_DBG_IDC_BTN_FIND_NEXT:
+                    {
+                        tool_find_run(hwnd, 1u);
+                        break;
+                    }
+                    case TOOL_DBG_IDC_BTN_FIND_PREV:
+                    {
+                        tool_find_run(hwnd, 0u);
+                        break;
+                    }
+                    case TOOL_DBG_IDC_BTN_FIND_CLOSE:
+                    {
+                        tool_find_show_bar(hwnd, 0u);
                         break;
                     }
                     case TOOL_DBG_MID_EXIT:
