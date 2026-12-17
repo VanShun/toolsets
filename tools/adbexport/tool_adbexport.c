@@ -48,6 +48,8 @@
 #define AEX_IDC_ED_ADB        8032u  /**< adb 路径 */
 #define AEX_IDC_BTN_ADB      8040u  /**< 浏览adb */
 #define AEX_IDC_BTN_OUT      8041u  /**< 浏览输出目录 */
+#define AEX_IDC_BTN_REPROC   8042u  /**< 刷新进程候选 */
+#define AEX_IDC_ST_TITLE_BASE 8080u /**< 分区标题基址 */
 #define AEX_IDC_BTN_START    8050u  /**< 开始导出 */
 #define AEX_IDC_BTN_STOP     8051u  /**< 停止 */
 #define AEX_IDC_BTN_OPENOUT  8052u  /**< 打开输出目录 */
@@ -195,6 +197,25 @@ static HWND aex_child(HWND hwnd, const wchar_t *p_cls, const wchar_t *p_text,
     }
 
     return h;
+}
+
+/**
+ * @brief   宽串前缀比较
+ * @param   p_text   文本
+ * @param   p_prefix 前缀
+ * @return  1: 前缀匹配
+ */
+static uint8_t aex_wprefix(const wchar_t *p_text, const wchar_t *p_prefix)
+{
+    uint32_t i = 0u;
+
+    for (i = 0u; p_prefix[i] != L'\0'; i++) {
+        if (p_text[i] != p_prefix[i]) {
+            return 0u;
+        }
+    }
+
+    return 1u;
 }
 
 /**
@@ -428,8 +449,42 @@ static uint32_t __stdcall aex_proc_worker(void *p_arg)
         n = (uint32_t)WideCharToMultiByte(CP_UTF8, 0u, &p_ctx->src[0], -1,
                                           &src_u8[0], EXU_PATH_MAX, NULL, NULL);
         (void)n;
+
+        /* 设备状态预检: 离线/未找到时不进入耗时的登录重试 */
+        {
+            ADBP_DEV_T devs[ADBP_DEV_MAX];
+            uint32_t cnt = 0u;
+            uint32_t k = 0u;
+            uint8_t found = 0u;
+
+            if (adbp_list_devices(&p_ctx->adb[0], &devs[0], ADBP_DEV_MAX, &cnt,
+                                  NULL, 0u) == 0) {
+                for (k = 0u; k < cnt; k++) {
+                    if (lstrcmpW(&devs[k].serial[0], &p_ctx->serial[0]) == 0) {
+                        found = 1u;
+                        if (lstrcmpW(&devs[k].state[0], L"device") != 0) {
+                            (void)wsprintfW(&p_out[0], L"!OFFLINE:%s", &devs[k].state[0]);
+                        }
+                        break;
+                    }
+                }
+                if ((found == 0u) && (p_out[0] == L'\0')) {
+                    (void)lstrcpynW(&p_out[0], L"!NODEV", 8192u);
+                }
+            }
+        }
+        if (p_out[0] != L'\0') {
+            (void)PostMessageW(g_aex_hwnd, AEX_MSG_PROCS, 0u, (LPARAM)p_out);
+            (void)InterlockedExchange(&g_aex_proc_busy, 0);
+            (void)HeapFree(GetProcessHeap(), 0u, p_ctx);
+            return 0u;
+        }
         sh = adbp_sh_open(&p_ctx->adb[0], &p_ctx->serial[0], &p_ctx->user[0],
                           &p_ctx->pwd[0], 0u);
+        if (sh == NULL) {
+            /* 登录失败: 特殊标记, 界面据此给出可操作的错误提示 */
+            lstrcpynW(&p_out[0], L"!LOGINFAIL", 8192u);
+        }
         if (sh != NULL) {
             uint32_t line_start = 0u;
             uint32_t i = 0u;
@@ -531,6 +586,7 @@ static void aex_refresh_procs(HWND hwnd)
         (void)InterlockedExchange(&g_aex_proc_busy, 0);
         return;
     }
+    aex_log_append(g_aex_hwnd, L"[信息] 正在发现进程目录…");
     h_thread = (HANDLE)_beginthreadex(NULL, 0u, &aex_proc_worker, p_ctx, 0u, NULL);
     if (h_thread == NULL) {
         (void)HeapFree(GetProcessHeap(), 0u, p_ctx);
@@ -628,6 +684,36 @@ static void aex_start(HWND hwnd)
         (void)MessageBoxW(hwnd, L"请选择输出目录。", L"ADB 日志导出",
                           MB_OK | MB_ICONWARNING);
         return;
+    }
+    /* 设备在线检查: 离线时提前告警 */
+    {
+        ADBP_DEV_T devs[ADBP_DEV_MAX];
+        uint32_t cnt = 0u;
+        uint32_t k = 0u;
+        uint8_t found = 0u;
+
+        if (adbp_list_devices(&g_aex_ctx.cfg.adb[0], &devs[0], ADBP_DEV_MAX, &cnt,
+                              NULL, 0u) == 0) {
+            for (k = 0u; k < cnt; k++) {
+                if (lstrcmpW(&devs[k].serial[0], &g_aex_ctx.cfg.serial[0]) == 0) {
+                    found = 1u;
+                    if (lstrcmpW(&devs[k].state[0], L"device") != 0) {
+                        (void)wsprintfW(&msg[0],
+                            L"设备当前状态为 %s(离线/未授权)，请检查USB连接后点 刷新设备。",
+                            &devs[k].state[0]);
+                        (void)MessageBoxW(hwnd, &msg[0], L"ADB 日志导出",
+                                          MB_OK | MB_ICONWARNING);
+                        return;
+                    }
+                    break;
+                }
+            }
+        }
+        if (found == 0u) {
+            (void)MessageBoxW(hwnd, L"未找到所选设备，请刷新设备列表后重试。",
+                              L"ADB 日志导出", MB_OK | MB_ICONWARNING);
+            return;
+        }
     }
     if (CreateDirectoryW(&out[0], NULL) == 0) {
         DWORD err = GetLastError();
@@ -742,110 +828,113 @@ static void aex_layout(HWND hwnd)
     uint32_t cw = 0u;
     uint32_t ch = 0u;
     uint32_t m = AEX_MARGIN;
-    uint32_t y = 8u;
-    uint32_t w = 0u;
+    uint32_t label_w = 96u;          /* 统一标签列宽 */
+    uint32_t cx = 0u;                /* 控件起始X(统一对齐列) */
+    uint32_t y = 10u;
     uint32_t inner_w = 0u;
+    uint32_t i = 0u;
 
     GetClientRect(hwnd, &rc);
     cw = (uint32_t)(rc.right - rc.left);
     ch = (uint32_t)(rc.bottom - rc.top);
-    if (cw < 400u) {
+    if (cw < 520u) {
         return;
     }
     inner_w = cw - (m * 2u);
+    cx = m + label_w;
 
-    /* 设备行 */
-    (void)MoveWindow(GetDlgItem(hwnd, (int)(AEX_IDC_ST_LABEL_BASE + 0u)),
-                     (int)m, (int)(y + 4u), (int)AEX_LABEL_W, (int)AEX_ROW_H, TRUE);
-    (void)MoveWindow(GetDlgItem(hwnd, (int)AEX_IDC_CB_DEV),
-                     (int)(m + AEX_LABEL_W), (int)y, (int)(inner_w - AEX_LABEL_W - 120u - 200u),
-                     (int)(AEX_ROW_H + 120u), TRUE);
-    (void)MoveWindow(GetDlgItem(hwnd, (int)AEX_IDC_BTN_REFRESH),
-                     (int)(cw - m - 200u), (int)y, 100, AEX_ROW_H, TRUE);
-    (void)MoveWindow(GetDlgItem(hwnd, (int)AEX_IDC_ST_DEVS),
-                     (int)(cw - m - 96u), (int)(y + 4u), 96, AEX_ROW_H, TRUE);
-    y += AEX_ROW_H + 8u;
+    for (i = 0u; i < 4u; i++) {
+        (void)MoveWindow(GetDlgItem(hwnd, (int)(AEX_IDC_ST_TITLE_BASE + i)),
+                         (int)m, (int)y, (int)inner_w, 20, TRUE);
+        y += 22u;
+        if (i == 0u) {
+            (void)MoveWindow(GetDlgItem(hwnd, (int)(AEX_IDC_ST_LABEL_BASE + 0u)),
+                             (int)m, (int)(y + 4u), (int)label_w, AEX_ROW_H, TRUE);
+            (void)MoveWindow(GetDlgItem(hwnd, (int)AEX_IDC_CB_DEV),
+                             (int)cx, (int)y, 320, 220, TRUE);
+            (void)MoveWindow(GetDlgItem(hwnd, (int)AEX_IDC_BTN_REFRESH),
+                             (int)(cx + 328u), (int)y, 96, AEX_ROW_H, TRUE);
+            (void)MoveWindow(GetDlgItem(hwnd, (int)AEX_IDC_ST_DEVS),
+                             (int)(cw - m - 128u), (int)(y + 4u), 128, AEX_ROW_H, TRUE);
+            y += 34u;
+        } else if (i == 1u) {
+            (void)MoveWindow(GetDlgItem(hwnd, (int)(AEX_IDC_ST_LABEL_BASE + 1u)),
+                             (int)m, (int)(y + 4u), (int)label_w, AEX_ROW_H, TRUE);
+            {
+                uint32_t x = cx;
+                const uint32_t ids[5u] = {AEX_IDC_RD_10M, AEX_IDC_RD_1H, AEX_IDC_RD_TODAY,
+                                          AEX_IDC_RD_ALL, AEX_IDC_RD_CUSTOM};
+                const uint32_t ws[5u] = {112u, 104u, 72u, 72u, 120u};
+                uint32_t k = 0u;
 
-    /* 时间范围标题与单选项 */
-    (void)MoveWindow(GetDlgItem(hwnd, (int)(AEX_IDC_ST_LABEL_BASE + 1u)),
-                     (int)m, (int)(y + 2u), 72, AEX_ROW_H, TRUE);
-    {
-        uint32_t x = m + 74u;
-        const uint32_t ids[5u] = {AEX_IDC_RD_10M, AEX_IDC_RD_1H, AEX_IDC_RD_TODAY,
-                                  AEX_IDC_RD_ALL, AEX_IDC_RD_CUSTOM};
-        const uint32_t ws[5u] = {104u, 96u, 64u, 64u, 112u};
-        uint32_t i = 0u;
-
-        for (i = 0u; i < 5u; i++) {
-            (void)MoveWindow(GetDlgItem(hwnd, (int)ids[i]), (int)x, (int)y,
-                             (int)ws[i], AEX_ROW_H, TRUE);
-            x += ws[i] + 4u;
+                for (k = 0u; k < 5u; k++) {
+                    (void)MoveWindow(GetDlgItem(hwnd, (int)ids[k]), (int)x, (int)y,
+                                     (int)ws[k], AEX_ROW_H, TRUE);
+                    x += ws[k] + 6u;
+                }
+            }
+            y += 32u;
+            (void)MoveWindow(GetDlgItem(hwnd, (int)(AEX_IDC_ST_LABEL_BASE + 2u)),
+                             (int)m, (int)(y + 4u), (int)label_w, AEX_ROW_H, TRUE);
+            (void)MoveWindow(GetDlgItem(hwnd, (int)AEX_IDC_ED_START),
+                             (int)cx, (int)y, 196, AEX_ROW_H, TRUE);
+            (void)MoveWindow(GetDlgItem(hwnd, (int)(AEX_IDC_ST_LABEL_BASE + 3u)),
+                             (int)(cx + 202u), (int)(y + 4u), 20, AEX_ROW_H, TRUE);
+            (void)MoveWindow(GetDlgItem(hwnd, (int)AEX_IDC_ED_END),
+                             (int)(cx + 226u), (int)y, 196, AEX_ROW_H, TRUE);
+            y += 34u;
+        } else if (i == 2u) {
+            (void)MoveWindow(GetDlgItem(hwnd, (int)(AEX_IDC_ST_LABEL_BASE + 4u)),
+                             (int)m, (int)(y + 4u), (int)label_w, AEX_ROW_H, TRUE);
+            (void)MoveWindow(GetDlgItem(hwnd, (int)AEX_IDC_ED_SRC),
+                             (int)cx, (int)y, (int)(cw - m - cx), AEX_ROW_H, TRUE);
+            y += 34u;
+            (void)MoveWindow(GetDlgItem(hwnd, (int)(AEX_IDC_ST_LABEL_BASE + 5u)),
+                             (int)m, (int)(y + 4u), (int)label_w, AEX_ROW_H, TRUE);
+            (void)MoveWindow(GetDlgItem(hwnd, (int)AEX_IDC_CB_PROC),
+                             (int)cx, (int)y, 190, 220, TRUE);
+            (void)MoveWindow(GetDlgItem(hwnd, (int)AEX_IDC_BTN_REPROC),
+                             (int)(cx + 198u), (int)y, 88, AEX_ROW_H, TRUE);
+            (void)MoveWindow(GetDlgItem(hwnd, (int)(AEX_IDC_ST_LABEL_BASE + 6u)),
+                             (int)(cx + 296u), (int)(y + 4u), 70, AEX_ROW_H, TRUE);
+            (void)MoveWindow(GetDlgItem(hwnd, (int)AEX_IDC_ED_EXTRA),
+                             (int)(cx + 370u), (int)y,
+                             (int)(cw - m - cx - 370u), AEX_ROW_H, TRUE);
+            y += 34u;
+        } else {
+            (void)MoveWindow(GetDlgItem(hwnd, (int)(AEX_IDC_ST_LABEL_BASE + 7u)),
+                             (int)m, (int)(y + 4u), 56, AEX_ROW_H, TRUE);
+            (void)MoveWindow(GetDlgItem(hwnd, (int)AEX_IDC_ED_USER),
+                             (int)(m + 58u), (int)y, 110, AEX_ROW_H, TRUE);
+            (void)MoveWindow(GetDlgItem(hwnd, (int)(AEX_IDC_ST_LABEL_BASE + 8u)),
+                             (int)(m + 178u), (int)(y + 4u), 56, AEX_ROW_H, TRUE);
+            (void)MoveWindow(GetDlgItem(hwnd, (int)AEX_IDC_ED_PWD),
+                             (int)(m + 236u), (int)y, 130, AEX_ROW_H, TRUE);
+            (void)MoveWindow(GetDlgItem(hwnd, (int)(AEX_IDC_ST_LABEL_BASE + 9u)),
+                             (int)(m + 376u), (int)(y + 4u), 56, AEX_ROW_H, TRUE);
+            (void)MoveWindow(GetDlgItem(hwnd, (int)AEX_IDC_ED_ADB),
+                             (int)(m + 434u), (int)y,
+                             (int)(cw - m - 434u - 68u), AEX_ROW_H, TRUE);
+            (void)MoveWindow(GetDlgItem(hwnd, (int)AEX_IDC_BTN_ADB),
+                             (int)(cw - m - 60u), (int)y, 60, AEX_ROW_H, TRUE);
+            y += 34u;
+            (void)MoveWindow(GetDlgItem(hwnd, (int)(AEX_IDC_ST_LABEL_BASE + 10u)),
+                             (int)m, (int)(y + 4u), (int)label_w, AEX_ROW_H, TRUE);
+            (void)MoveWindow(GetDlgItem(hwnd, (int)AEX_IDC_ED_OUT),
+                             (int)cx, (int)y, (int)(cw - m - cx - 68u), AEX_ROW_H, TRUE);
+            (void)MoveWindow(GetDlgItem(hwnd, (int)AEX_IDC_BTN_OUT),
+                             (int)(cw - m - 60u), (int)y, 60, AEX_ROW_H, TRUE);
+            y += 34u;
+            (void)MoveWindow(GetDlgItem(hwnd, (int)AEX_IDC_CK_ZIP),
+                             (int)cx, (int)y, 200, AEX_ROW_H, TRUE);
+            (void)MoveWindow(GetDlgItem(hwnd, (int)AEX_IDC_CK_LOG),
+                             (int)(cx + 208u), (int)y, 170, AEX_ROW_H, TRUE);
+            (void)MoveWindow(GetDlgItem(hwnd, (int)AEX_IDC_CK_OPEN),
+                             (int)(cx + 386u), (int)y, 170, AEX_ROW_H, TRUE);
+            y += 40u;
         }
     }
-    y += AEX_ROW_H + 4u;
-    (void)MoveWindow(GetDlgItem(hwnd, (int)(AEX_IDC_ST_LABEL_BASE + 2u)),
-                     (int)m, (int)(y + 2u), 72, AEX_ROW_H, TRUE);
-    (void)MoveWindow(GetDlgItem(hwnd, (int)AEX_IDC_ED_START),
-                     (int)(m + 74u), (int)y, 190, AEX_ROW_H, TRUE);
-    (void)MoveWindow(GetDlgItem(hwnd, (int)(AEX_IDC_ST_LABEL_BASE + 3u)),
-                     (int)(m + 74u + 198u), (int)(y + 2u), 20, AEX_ROW_H, TRUE);
-    (void)MoveWindow(GetDlgItem(hwnd, (int)AEX_IDC_ED_END),
-                     (int)(m + 74u + 220u), (int)y, 190, AEX_ROW_H, TRUE);
-    y += AEX_ROW_H + 8u;
 
-    /* 导出源 */
-    (void)MoveWindow(GetDlgItem(hwnd, (int)(AEX_IDC_ST_LABEL_BASE + 4u)),
-                     (int)m, (int)(y + 2u), (int)AEX_LABEL_W, AEX_ROW_H, TRUE);
-    (void)MoveWindow(GetDlgItem(hwnd, (int)AEX_IDC_ED_SRC),
-                     (int)(m + AEX_LABEL_W), (int)y, (int)(inner_w - AEX_LABEL_W),
-                     AEX_ROW_H, TRUE);
-    y += AEX_ROW_H + 6u;
-    (void)MoveWindow(GetDlgItem(hwnd, (int)(AEX_IDC_ST_LABEL_BASE + 5u)),
-                     (int)m, (int)(y + 2u), (int)AEX_LABEL_W, AEX_ROW_H, TRUE);
-    (void)MoveWindow(GetDlgItem(hwnd, (int)AEX_IDC_CB_PROC),
-                     (int)(m + AEX_LABEL_W), (int)y, 220, AEX_ROW_H + 140u, TRUE);
-    (void)MoveWindow(GetDlgItem(hwnd, (int)(AEX_IDC_ST_LABEL_BASE + 6u)),
-                     (int)(m + AEX_LABEL_W + 228u), (int)(y + 2u), 90, AEX_ROW_H, TRUE);
-    (void)MoveWindow(GetDlgItem(hwnd, (int)AEX_IDC_ED_EXTRA),
-                     (int)(m + AEX_LABEL_W + 318u), (int)y,
-                     (int)(inner_w - AEX_LABEL_W - 318u), AEX_ROW_H, TRUE);
-    y += AEX_ROW_H + 8u;
-
-    /* ADB 登录 */
-    (void)MoveWindow(GetDlgItem(hwnd, (int)(AEX_IDC_ST_LABEL_BASE + 7u)),
-                     (int)m, (int)(y + 2u), 56, AEX_ROW_H, TRUE);
-    (void)MoveWindow(GetDlgItem(hwnd, (int)AEX_IDC_ED_USER),
-                     (int)(m + 56u), (int)y, 120, AEX_ROW_H, TRUE);
-    (void)MoveWindow(GetDlgItem(hwnd, (int)(AEX_IDC_ST_LABEL_BASE + 8u)),
-                     (int)(m + 184u), (int)(y + 2u), 56, AEX_ROW_H, TRUE);
-    (void)MoveWindow(GetDlgItem(hwnd, (int)AEX_IDC_ED_PWD),
-                     (int)(m + 240u), (int)y, 140, AEX_ROW_H, TRUE);
-    (void)MoveWindow(GetDlgItem(hwnd, (int)(AEX_IDC_ST_LABEL_BASE + 9u)),
-                     (int)(m + 388u), (int)(y + 2u), 66, AEX_ROW_H, TRUE);
-    (void)MoveWindow(GetDlgItem(hwnd, (int)AEX_IDC_ED_ADB),
-                     (int)(m + 454u), (int)y,
-                     (int)(inner_w - 454u - 68u), AEX_ROW_H, TRUE);
-    (void)MoveWindow(GetDlgItem(hwnd, (int)AEX_IDC_BTN_ADB),
-                     (int)(cw - m - 60u), (int)y, 60, AEX_ROW_H, TRUE);
-    y += AEX_ROW_H + 8u;
-
-    /* 输出 */
-    (void)MoveWindow(GetDlgItem(hwnd, (int)(AEX_IDC_ST_LABEL_BASE + 10u)),
-                     (int)m, (int)(y + 2u), 66, AEX_ROW_H, TRUE);
-    (void)MoveWindow(GetDlgItem(hwnd, (int)AEX_IDC_ED_OUT),
-                     (int)(m + 66u), (int)y, (int)(inner_w - 66u - 68u), AEX_ROW_H, TRUE);
-    (void)MoveWindow(GetDlgItem(hwnd, (int)AEX_IDC_BTN_OUT),
-                     (int)(cw - m - 60u), (int)y, 60, AEX_ROW_H, TRUE);
-    y += AEX_ROW_H + 4u;
-    (void)MoveWindow(GetDlgItem(hwnd, (int)AEX_IDC_CK_ZIP),
-                     (int)(m + 66u), (int)y, 220, AEX_ROW_H, TRUE);
-    (void)MoveWindow(GetDlgItem(hwnd, (int)AEX_IDC_CK_LOG),
-                     (int)(m + 66u + 224u), (int)y, 180, AEX_ROW_H, TRUE);
-    (void)MoveWindow(GetDlgItem(hwnd, (int)AEX_IDC_CK_OPEN),
-                     (int)(m + 66u + 408u), (int)y, 180, AEX_ROW_H, TRUE);
-    y += AEX_ROW_H + 8u;
-
-    /* 操作行 */
     (void)MoveWindow(GetDlgItem(hwnd, (int)AEX_IDC_BTN_START),
                      (int)m, (int)y, 110, 32, TRUE);
     (void)MoveWindow(GetDlgItem(hwnd, (int)AEX_IDC_BTN_STOP),
@@ -853,17 +942,14 @@ static void aex_layout(HWND hwnd)
     (void)MoveWindow(GetDlgItem(hwnd, (int)AEX_IDC_BTN_OPENOUT),
                      (int)(m + 210u), (int)y, 120, 32, TRUE);
     (void)MoveWindow(GetDlgItem(hwnd, (int)AEX_IDC_ST_STATUS),
-                     (int)(m + 338u), (int)(y + 6u),
-                     (int)(inner_w - 338u), AEX_ROW_H, TRUE);
-    y += 32u + 8u;
+                     (int)(m + 338u), (int)(y + 7u),
+                     (int)(cw - m * 2u - 338u), AEX_ROW_H, TRUE);
+    y += 40u;
 
-    /* 日志区 */
     if (y < ch) {
         (void)MoveWindow(GetDlgItem(hwnd, (int)AEX_IDC_ED_LOG),
-                         (int)m, (int)y, (int)inner_w,
-                         (int)(ch - y - m), TRUE);
+                         (int)m, (int)y, (int)inner_w, (int)(ch - y - m), TRUE);
     }
-    (void)w;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -880,7 +966,7 @@ static void aex_create_controls(HWND hwnd)
     uint32_t i = 0u;
     static const wchar_t *const labels[11u] =
     {
-        L"设备:", L"时间:", L"从", L"至", L"日志路径:", L"进程:",
+        L"设备:", L"时间范围:", L"起止时间:", L"至", L"日志路径:", L"进程:",
         L"额外路径:", L"账号:", L"密码:", L"adb 路径:", L"输出目录:"
     };
     static const wchar_t *const radios[5u] =
@@ -899,6 +985,20 @@ static void aex_create_controls(HWND hwnd)
                     AEX_IDC_CB_DEV, UI_FONT_KIND_EDIT);
     (void)aex_child(hwnd, L"BUTTON", L"刷新设备", BS_PUSHBUTTON, AEX_IDC_BTN_REFRESH,
                     UI_FONT_KIND_BTN);
+    (void)aex_child(hwnd, L"BUTTON", L"刷新进程", BS_PUSHBUTTON, AEX_IDC_BTN_REPROC,
+                    UI_FONT_KIND_BTN);
+    {
+        static const wchar_t *const titles[4u] =
+        {
+            L"◆ 设备", L"◆ 时间范围", L"◆ 导出源", L"◆ 登录与输出"
+        };
+        uint32_t ti = 0u;
+
+        for (ti = 0u; ti < 4u; ti++) {
+            (void)aex_child(hwnd, L"STATIC", titles[ti], SS_LEFT,
+                            AEX_IDC_ST_TITLE_BASE + ti, UI_FONT_KIND_BTN);
+        }
+    }
     (void)aex_child(hwnd, L"STATIC", L"已发现 0 台设备", SS_LEFT, AEX_IDC_ST_DEVS,
                     UI_FONT_KIND_BTN);
     for (i = 0u; i < 5u; i++) {
@@ -1165,6 +1265,11 @@ static void aex_on_command(HWND hwnd, uint32_t id, uint32_t code)
                 aex_refresh_devices(hwnd);
                 break;
             }
+            case AEX_IDC_BTN_REPROC:
+            {
+                aex_refresh_procs(hwnd);
+                break;
+            }
             case AEX_IDC_BTN_START:
             {
                 aex_start(hwnd);
@@ -1276,10 +1381,33 @@ static LRESULT CALLBACK aex_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             uint32_t count = 0u;
             uint32_t i = 0u;
             uint32_t n = 0u;
+            uint8_t had_error = 0u;
 
             aex_text(hwnd, AEX_IDC_CB_PROC, &prev[0], EXU_PATH_MAX);
             (void)SendMessageW(h_cb, CB_RESETCONTENT, 0u, 0u);
             (void)SendMessageW(h_cb, CB_ADDSTRING, 0u, (LPARAM)L"全部");
+            if ((lp != 0) && (((const wchar_t *)lp)[0] == L'!')) {
+                const wchar_t *p_mark = (const wchar_t *)lp;
+                wchar_t msg[192];
+
+                if (lstrcmpW(p_mark, L"!LOGINFAIL") == 0) {
+                    (void)lstrcpynW(&msg[0],
+                        L"[错误] 进程发现失败: 设备登录失败, 请检查账号/密码后点 刷新进程", 192u);
+                } else if (lstrcmpW(p_mark, L"!NODEV") == 0) {
+                    (void)lstrcpynW(&msg[0],
+                        L"[错误] 进程发现失败: 未找到该设备, 请点 刷新设备", 192u);
+                } else if (aex_wprefix(p_mark, L"!OFFLINE:") != 0u) {
+                    (void)wsprintfW(&msg[0],
+                        L"[错误] 进程发现失败: 设备状态 %s(离线), 请检查USB连接后点 刷新设备",
+                        &p_mark[9]);
+                } else {
+                    (void)lstrcpynW(&msg[0], L"[错误] 进程发现失败", 192u);
+                }
+                aex_log_append(hwnd, &msg[0]);
+                (void)HeapFree(GetProcessHeap(), 0u, (LPVOID)lp);
+                lp = 0;
+                had_error = 1u;
+            }
             if (lp != 0) {
                 const wchar_t *p = (const wchar_t *)lp;
 
@@ -1317,9 +1445,16 @@ static LRESULT CALLBACK aex_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 }
             }
             {
-                wchar_t msg[96];
+                wchar_t msg[128];
 
-                (void)wsprintfW(&msg[0], L"[信息] 已发现进程目录 %u 个", (unsigned int)count);
+                if ((count == 0u) && (had_error == 0u)) {
+                    (void)lstrcpynW(&msg[0],
+                        L"[警告] 未发现 *.exe 进程目录(检查日志路径或点 刷新进程)",
+                        128u);
+                } else {
+                    (void)wsprintfW(&msg[0], L"[信息] 已发现进程目录 %u 个",
+                                    (unsigned int)count);
+                }
                 aex_log_append(hwnd, &msg[0]);
             }
             return 0;
