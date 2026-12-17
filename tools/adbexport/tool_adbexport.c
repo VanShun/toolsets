@@ -75,6 +75,7 @@
 #define AEX_MSG_LOG       (WM_APP + 10u)        /**< 日志行(堆指针) */
 #define AEX_MSG_PROG      (WM_APP + 11u)        /**< 进度(done,total) */
 #define AEX_MSG_DONE      (WM_APP + 12u)        /**< 完成(rc, 堆路径) */
+#define AEX_MSG_PROCS     (WM_APP + 13u)        /**< 进程候选(堆宽串, 换行分隔) */
 
 /* -------------------------------------------------------------------------- */
 /*  内部类型                                                                    */
@@ -102,6 +103,8 @@ static wchar_t   g_aex_result[EXU_PATH_MAX]; /**< 最近结果路径 */
 static uint8_t   g_aex_standalone = 0u;    /**< 独立运行标志 */
 static wchar_t   g_aex_ini[EXU_PATH_MAX];  /**< ini 路径 */
 static uint32_t  g_aex_dev_count = 0u;     /**< 设备数 */
+
+static void aex_refresh_procs(HWND hwnd);   /**< 进程候选异步刷新 */
 
 /* -------------------------------------------------------------------------- */
 /*  内部私有函数: ini                                                          */
@@ -382,7 +385,159 @@ static void aex_refresh_devices(HWND hwnd)
     }
     if (count > 0u) {
         aex_log_append(hwnd, L"[信息] 设备列表已刷新");
+        aex_refresh_procs(hwnd);   /* 选中设备后自动发现进程目录 */
     }
+}
+
+/* -------------------------------------------------------------------------- */
+/*  内部私有函数: 进程候选发现(设备侧子目录)                                  */
+/* -------------------------------------------------------------------------- */
+
+/** 进程发现线程上下文 */
+typedef struct AEX_PROCCTX_TAG
+{
+    wchar_t adb[ADBP_PATH_MAX];        /**< adb 路径 */
+    wchar_t serial[ADBP_SERIAL_MAX];   /**< 设备序列号 */
+    wchar_t user[64];                  /**< 登录账号 */
+    wchar_t pwd[64];                   /**< 登录密码 */
+    wchar_t src[EXU_PATH_MAX];         /**< 日志根目录 */
+} AEX_PROCCTX_T;
+
+static volatile LONG g_aex_proc_busy = 0;   /**< 进程发现进行中 */
+
+/**
+ * @brief   进程发现线程: 登录设备并列出日志目录下一级子目录
+ * @param   p_arg AEX_PROCCTX_T(线程负责释放)
+ * @return  0
+ */
+static uint32_t __stdcall aex_proc_worker(void *p_arg)
+{
+    AEX_PROCCTX_T *p_ctx = (AEX_PROCCTX_T *)p_arg;
+    wchar_t *p_out = (wchar_t *)HeapAlloc(GetProcessHeap(), 0u,
+                                          sizeof(wchar_t) * 8192u);
+    ADBP_SH sh = NULL;
+
+    if (p_out != NULL) {
+        static char cmd[1600];
+        static char out[64u * 1024u];
+        uint32_t out_len = 0u;
+        char src_u8[EXU_PATH_MAX];
+        uint32_t n = 0u;
+
+        p_out[0] = L'\0';
+        n = (uint32_t)WideCharToMultiByte(CP_UTF8, 0u, &p_ctx->src[0], -1,
+                                          &src_u8[0], EXU_PATH_MAX, NULL, NULL);
+        (void)n;
+        sh = adbp_sh_open(&p_ctx->adb[0], &p_ctx->serial[0], &p_ctx->user[0],
+                          &p_ctx->pwd[0], 0u);
+        if (sh != NULL) {
+            uint32_t line_start = 0u;
+            uint32_t i = 0u;
+
+            (void)wsprintfA(&cmd[0],
+                            "for d in \"%s\"/*/; do [ -d \"$d\" ] && basename \"$d\"; done",
+                            &src_u8[0]);
+            if (adbp_sh_run(sh, &cmd[0], &out[0], (uint32_t)sizeof(out), &out_len,
+                            20000u) == 0) {
+                uint32_t count = 0u;
+
+                for (i = 0u; i <= out_len; i++) {
+                    if ((i == out_len) || (out[i] == '\n')) {
+                        uint32_t le = i;
+                        uint32_t wlen = 0u;
+
+                        while ((le > line_start) && (out[le - 1u] == '\r')) {
+                            le--;
+                        }
+                        /* 仅取进程目录(*.exe), 过滤归档/系统等非进程子目录 */
+                        {
+                            uint8_t is_exe = 0u;
+                            uint32_t lex = le;
+
+                            if ((lex - line_start) >= 4u) {
+                                char c4 = out[lex - 4u];
+                                char c3 = out[lex - 3u];
+                                char c2 = out[lex - 2u];
+                                char c1 = out[lex - 1u];
+
+                                if ((c4 == '.') &&
+                                    ((c3 == 'e') || (c3 == 'E')) &&
+                                    ((c2 == 'x') || (c2 == 'X')) &&
+                                    ((c1 == 'e') || (c1 == 'E'))) {
+                                    is_exe = 1u;
+                                }
+                            }
+                            if (is_exe == 0u) {
+                                line_start = i + 1u;
+                                continue;
+                            }
+                        }
+                        if ((le > line_start) && (count < 64u)) {
+                            uint32_t cur = (uint32_t)lstrlenW(&p_out[0]);
+
+                            wlen = (uint32_t)MultiByteToWideChar(
+                                CP_UTF8, 0u, &out[line_start], (int32_t)(le - line_start),
+                                &p_out[0], 0);
+                            if ((wlen > 0u) && ((cur + wlen + 2u) < 8000u)) {
+                                (void)MultiByteToWideChar(CP_UTF8, 0u,
+                                    &out[line_start], (int32_t)(le - line_start),
+                                    &p_out[cur], (int)wlen);
+                                p_out[cur + wlen] = L'\0';   /* 必须显式终结 */
+                                (void)lstrcatW(&p_out[0], L"\n");
+                                count++;
+                            }
+                        }
+                        line_start = i + 1u;
+                    }
+                }
+            }
+            adbp_sh_close(sh);
+        }
+        (void)PostMessageW(g_aex_hwnd, AEX_MSG_PROCS, 0u, (LPARAM)p_out);
+    }
+    (void)InterlockedExchange(&g_aex_proc_busy, 0);
+    (void)HeapFree(GetProcessHeap(), 0u, p_ctx);
+
+    return 0u;
+}
+
+/**
+ * @brief   触发进程候选刷新(异步; 需已选设备)
+ * @param   hwnd 主窗口
+ * @return  无
+ */
+static void aex_refresh_procs(HWND hwnd)
+{
+    AEX_PROCCTX_T *p_ctx = NULL;
+    HANDLE h_thread = NULL;
+
+    if (InterlockedCompareExchange(&g_aex_proc_busy, 1, 0) != 0) {
+        return;   /* 已有刷新进行中 */
+    }
+    p_ctx = (AEX_PROCCTX_T *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY,
+                                       sizeof(AEX_PROCCTX_T));
+    if (p_ctx == NULL) {
+        (void)InterlockedExchange(&g_aex_proc_busy, 0);
+        return;
+    }
+    aex_text(hwnd, AEX_IDC_ED_ADB, &p_ctx->adb[0], ADBP_PATH_MAX);
+    aex_text(hwnd, AEX_IDC_CB_DEV, &p_ctx->serial[0], ADBP_SERIAL_MAX);
+    aex_text(hwnd, AEX_IDC_ED_USER, &p_ctx->user[0], 64u);
+    aex_text(hwnd, AEX_IDC_ED_PWD, &p_ctx->pwd[0], 64u);
+    aex_text(hwnd, AEX_IDC_ED_SRC, &p_ctx->src[0], EXU_PATH_MAX);
+    if ((p_ctx->adb[0] == L'\0') || (p_ctx->serial[0] == L'\0') ||
+        (p_ctx->src[0] == L'\0')) {
+        (void)HeapFree(GetProcessHeap(), 0u, p_ctx);
+        (void)InterlockedExchange(&g_aex_proc_busy, 0);
+        return;
+    }
+    h_thread = (HANDLE)_beginthreadex(NULL, 0u, &aex_proc_worker, p_ctx, 0u, NULL);
+    if (h_thread == NULL) {
+        (void)HeapFree(GetProcessHeap(), 0u, p_ctx);
+        (void)InterlockedExchange(&g_aex_proc_busy, 0);
+        return;
+    }
+    (void)CloseHandle(h_thread);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -849,11 +1004,10 @@ static void aex_load_cfg(HWND hwnd)
     aex_ini_get(L"Proc", L"全部", &buf[0], EXU_PATH_MAX);
     aex_set(hwnd, AEX_IDC_CB_PROC, &buf[0]);
     {
+        /* 进程候选从设备动态发现(设备选中后异步刷新), 缺省仅"全部" */
         HWND h_cb = GetDlgItem(hwnd, (int)AEX_IDC_CB_PROC);
 
         (void)SendMessageW(h_cb, CB_ADDSTRING, 0u, (LPARAM)L"全部");
-        (void)SendMessageW(h_cb, CB_ADDSTRING, 0u, (LPARAM)L"gps_app");
-        (void)SendMessageW(h_cb, CB_ADDSTRING, 0u, (LPARAM)L"tbox_app");
     }
     aex_ini_get(L"Extra", L"", &buf[0], EXU_PATH_MAX * 2u);
     aex_set(hwnd, AEX_IDC_ED_EXTRA, &buf[0]);
@@ -994,6 +1148,15 @@ static void aex_on_done(HWND hwnd, int32_t rc, wchar_t *p_path)
 
 static void aex_on_command(HWND hwnd, uint32_t id, uint32_t code)
 {
+    /* 设备切换 / 日志路径变更: 刷新进程候选 */
+    if ((id == AEX_IDC_CB_DEV) && (code == 1u)) {          /* CBN_SELCHANGE */
+        aex_refresh_procs(hwnd);
+        return;
+    }
+    if ((id == AEX_IDC_ED_SRC) && (code == 0x0200u)) {     /* EN_KILLFOCUS */
+        aex_refresh_procs(hwnd);
+        return;
+    }
     if (code == (uint32_t)BN_CLICKED) {
         switch (id)
         {
@@ -1103,6 +1266,62 @@ static LRESULT CALLBACK aex_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             (void)wsprintfW(&text[0], L"导出中… %u/%u", (unsigned int)wp,
                             (unsigned int)lp);
             aex_set(hwnd, AEX_IDC_ST_STATUS, &text[0]);
+            return 0;
+        }
+        case AEX_MSG_PROCS:
+        {
+            HWND h_cb = GetDlgItem(hwnd, (int)AEX_IDC_CB_PROC);
+            wchar_t prev[EXU_PATH_MAX];
+            wchar_t line[EXU_PATH_MAX];
+            uint32_t count = 0u;
+            uint32_t i = 0u;
+            uint32_t n = 0u;
+
+            aex_text(hwnd, AEX_IDC_CB_PROC, &prev[0], EXU_PATH_MAX);
+            (void)SendMessageW(h_cb, CB_RESETCONTENT, 0u, 0u);
+            (void)SendMessageW(h_cb, CB_ADDSTRING, 0u, (LPARAM)L"全部");
+            if (lp != 0) {
+                const wchar_t *p = (const wchar_t *)lp;
+
+                while ((p[i] != L'\0') && (count < 64u)) {
+                    n = 0u;
+                    while ((p[i] != L'\0') && (p[i] != L'\n') && (n < (EXU_PATH_MAX - 1u))) {
+                        line[n] = p[i];
+                        n++;
+                        i++;
+                    }
+                    line[n] = L'\0';
+                    if (p[i] == L'\n') {
+                        i++;
+                    }
+                    if (n > 0u) {
+                        wchar_t item_log[EXU_PATH_MAX + 32u];
+
+                        (void)SendMessageW(h_cb, CB_ADDSTRING, 0u, (LPARAM)&line[0]);
+                        (void)wsprintfW(&item_log[0], L"[信息] 进程目录: %s", &line[0]);
+                        aex_log_append(hwnd, &item_log[0]);
+                        count++;
+                    }
+                }
+                (void)HeapFree(GetProcessHeap(), 0u, (LPVOID)lp);
+            }
+            /* 恢复原选择; 原值不在候选内则保留为自定义文本 */
+            {
+                LRESULT sel = (LRESULT)SendMessageW(h_cb, CB_FINDSTRINGEXACT,
+                                                    (WPARAM)-1, (LPARAM)&prev[0]);
+
+                if (sel >= 0) {
+                    (void)SendMessageW(h_cb, CB_SETCURSEL, (WPARAM)sel, 0u);
+                } else {
+                    SetWindowTextW(h_cb, &prev[0]);
+                }
+            }
+            {
+                wchar_t msg[96];
+
+                (void)wsprintfW(&msg[0], L"[信息] 已发现进程目录 %u 个", (unsigned int)count);
+                aex_log_append(hwnd, &msg[0]);
+            }
             return 0;
         }
         case AEX_MSG_DONE:

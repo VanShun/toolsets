@@ -2,6 +2,20 @@
 
 本文件记录 toolsets 每个发布版本的变更。版本号遵循语义化版本 (主版本.次版本.修订号)。
 
+## v1.8.1 - 2026-12-17
+
+### 缺陷修复：ADB 日志导出 进程候选改为设备动态发现
+
+- 进程下拉框不再硬编码，改为从设备日志目录动态发现**下一级 *.exe 子目录**
+  （实测 MPY25DO1J0118750P: resserver.exe / gps_app.exe / update.exe /
+  monitor.exe / ril_server.exe），设备切换或日志路径变更时自动刷新；
+- 修复进程列表乱码：宽字符串转换后未显式补 '\0'，lstrcat 从残留数据续接
+  产生尾部垃圾（已修正并过滤非 .exe 目录）;
+- 时间段模式逐文件导出归入以目标目录命名的子目录（zip 内为
+  `ril_server.exe/ril_server.exe_2026...log`）;
+- 真机验证：UI 驱动选择 ril_server.exe + 指定 12/15~12/17 时间段，
+  导出 zip 结构/内容正确
+
 ## v1.8.0 - 2026-12-17
 
 ### 新工具：ADB 日志/文件导出 (tools/adbexport，参考福田 ft-log-export)

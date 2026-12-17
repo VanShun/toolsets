@@ -501,8 +501,15 @@ int32_t export_job_run(const EXPORT_CFG_T *p_cfg, volatile long *p_cancel,
                             rel_w[0] = L'\0';
                         }
                     }
-                    jb_join(&dest_dir[0], EXU_PATH_MAX, &stage[0],
-                            (rel_w[0] != L'\0') ? &rel_w[0] : NULL);
+                    /* 归入以目标目录名命名的子目录: <stage>\<proc>\<rel> */
+                    {
+                        wchar_t base_dir[EXU_PATH_MAX];
+
+                        jb_join(&base_dir[0], EXU_PATH_MAX, &stage[0],
+                                jb_basename(&main_target[0]));
+                        jb_join(&dest_dir[0], EXU_PATH_MAX, &base_dir[0],
+                                (rel_w[0] != L'\0') ? &rel_w[0] : NULL);
+                    }
                     jb_mkdirs(&dest_dir[0]);
                     jb_log(L"[信息] 导出文件: %s", &dev_w[0]);
                     {
