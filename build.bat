@@ -29,7 +29,7 @@ if not "%ERRORLEVEL%"=="0" (
 
 echo [2/4] building application ...
 rem --- To add a tool: append its module sources to the list below ---
-%CC% %CFLAGS% -mwindows -I. -I%SRC_APP% -I%SRC_FW% -Itools\dbgterm -Itools\gb32960 -o %OUT%\toolsets.exe ^
+%CC% %CFLAGS% -mwindows -I. -I%SRC_APP% -I%SRC_FW% -Itools\dbgterm -Itools\gb32960 -Itools\adbexport -o %OUT%\toolsets.exe ^
     %SRC_APP%\main.c ^
     %SRC_APP%\tool_manifest.c ^
     %SRC_APP%\updater.c ^
@@ -48,6 +48,10 @@ rem --- To add a tool: append its module sources to the list below ---
     tools\gb32960\tool_gb32960.c ^
     tools\gb32960\gb32960.c ^
     tools\gb32960\gb_records.c ^
+    tools\adbexport\tool_adbexport.c ^
+    tools\adbexport\adb_proc.c ^
+    tools\adbexport\export_util.c ^
+    tools\adbexport\export_job.c ^
     app\proto_link.c ^
     tools\dbgterm\adb_core.c ^
     tools\dbgterm\dbg_source.c ^
@@ -106,6 +110,18 @@ if not "%ERRORLEVEL%"=="0" (
     exit /b 1
 )
 %OUT%\test_gb32960.exe
+if not "%ERRORLEVEL%"=="0" (
+    echo [ERROR] unit tests failed.
+    exit /b 1
+)
+%CC% %CFLAGS% -Itools\adbexport -o %OUT%\test_export_util.exe ^
+    tools\adbexport\tests\test_export_util.c ^
+    tools\adbexport\export_util.c
+if not "%ERRORLEVEL%"=="0" (
+    echo [ERROR] unit test build failed.
+    exit /b 1
+)
+%OUT%\test_export_util.exe
 if not "%ERRORLEVEL%"=="0" (
     echo [ERROR] unit tests failed.
     exit /b 1

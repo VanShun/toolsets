@@ -4,5 +4,6 @@ bin/
 *.exe
 tools/*/framework/
 **/dbgterm.ini
+**/adbexport.ini
 Record/
 .vscode/

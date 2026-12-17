@@ -12,6 +12,7 @@
 #include "../tools/hexascii/tool_hexascii.h"
 #include "../tools/dbgterm/tool_dbgterm.h"
 #include "../tools/gb32960/tool_gb32960.h"
+#include "../tools/adbexport/tool_adbexport.h"
 
 /* -------------------------------------------------------------------------- */
 /*  宏定义                                                                     */
@@ -19,6 +20,7 @@
 #define TOOL_ACCENT_BLUE   0x00F6823B  /**< 主题蓝 #3B82F6 */
 #define TOOL_ACCENT_GREEN  0x005EC522  /**< 主题绿 #22C55E */
 #define TOOL_ACCENT_PURPLE 0x00CC66AA  /**< 主题紫 #AA66CC */
+#define TOOL_ACCENT_ORANGE 0x001A8EEF  /**< 主题橙 #EF8E1A */
 
 /* -------------------------------------------------------------------------- */
 /*  模块内部全局变量(只读登记表)                                                */
@@ -46,6 +48,13 @@ static const TOOL_INFO_T g_tool_manifest_table[] =
         L"国标车辆报文解析 (2016/2025版, 多帧连报)",
         TOOL_ACCENT_PURPLE,
         tool_gb32960_open
+    },
+    {
+        L"⇩",
+        L"ADB 日志导出",
+        L"设备日志/文件导出 (时间范围·压缩·登录)",
+        TOOL_ACCENT_ORANGE,
+        tool_adbexport_open
     },
 };
 

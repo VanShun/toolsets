@@ -2,6 +2,28 @@
 
 本文件记录 toolsets 每个发布版本的变更。版本号遵循语义化版本 (主版本.次版本.修订号)。
 
+## v1.8.0 - 2026-12-17
+
+### 新工具：ADB 日志/文件导出 (tools/adbexport，参考福田 ft-log-export)
+
+- 设备自动发现/刷新（adb devices -l 解析）；
+- 时间范围：最近10分钟 / 最近1小时 / 今天 / 全部 / 指定时间段——
+  时间段模式下在设备侧 `find | xargs stat -c '%Y|%n'` 取 mtime 过滤，
+  逐文件 adb pull 并保持相对目录结构；全部模式整体拉取；
+- 导出源：日志根目录（默认 /mnt/sdisk/yx_log）+ 进程子目录（默认全部；
+  填 gps_app 自动映射为 gps_app.exe 子目录；支持绝对路径覆盖）+
+  额外文件/目录路径（分号分隔）；
+- OpenWrt shell 登录（账号/密码可配，默认 root / Yaxon@root2025）：
+  管道子进程 + 提示驱动登录 + 就绪标记确认，失败自动重试一次；
+- adb 路径自动探测：配置 -> exe同目录 -> PATH -> ANDROID_HOME/
+  ANDROID_SDK_ROOT -> LOCALAPPDATA SDK，任意目录可运行；
+- 导出后压缩 zip（System32\tar.exe，PowerShell Compress-Archive 兜底），
+  可选保存导出日志文件、完成后打开目录；配置持久化 adbexport.ini；
+- 拉取落盘校验+重试（日志轮转期间"成功但未落盘"）；
+- 纯C Win32 零依赖；已登记合集主界面，独立 exe 可任意拷走运行；
+- 真机验证：设备 P1Y25DC3T0004850P（349MB日志目录）：最近1小时命中4文件、
+  最近10分钟命中1文件、12月范围命中11文件，均压缩成功；界面驱动导出通过
+
 ## v1.7.0 - 2026-12-11
 
 ### 新功能：调试终端输出查找（Ctrl+F + 高亮）
