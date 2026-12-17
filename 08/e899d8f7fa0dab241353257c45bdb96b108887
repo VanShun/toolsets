@@ -1,0 +1,68 @@
+tools/adbexport/export_util.c
+  s_6ec8c668b5ee1e::t_f617a05288e59f 1-408
+tools/adbexport/tool_adbexport.h
+  s_6ec8c668b5ee1e::t_b1050d8ce56d0e 1-25
+tools/adbexport/entry.c
+  s_6ec8c668b5ee1e::t_359425879fefc7 1-44
+tools/adbexport/export_job.c
+  s_6ec8c668b5ee1e::t_bbad703145e8e0 30,317
+  s_6ec8c668b5ee1e::t_063a2547ec1d1d 508-529
+  s_6ec8c668b5ee1e::t_c0479fc4cf7fe6 1-29,31-316,318-506,530-592
+  s_6ec8c668b5ee1e::t_99bcb80c782a4b 507
+tools/adbexport/tests/test_export_util.c
+  s_6ec8c668b5ee1e::t_28e039b3815a57 1-263
+tools/adbexport/tool_adbexport.c
+  s_6ec8c668b5ee1e::t_bbc11cb7555c81 934-937,939-944
+  s_6ec8c668b5ee1e::t_c0479fc4cf7fe6 1-933,938,945-1188
+tools/adbexport/export_util.h
+  s_6ec8c668b5ee1e::t_8a402db58cdaed 1-138
+app/tool_manifest.c
+  s_6ec8c668b5ee1e::t_ed89e0a7e3c39a 1-78
+tools/adbexport/adb_proc.h
+  s_6ec8c668b5ee1e::t_627fbaeadde59f 1-132
+build.bat
+  s_6ec8c668b5ee1e::t_494663f8f59bb4 32,51-54,117-125,127-128
+  s_6ec8c668b5ee1e::t_335b1d8ca81eef 126
+CHANGELOG.md
+  s_6ec8c668b5ee1e::t_c229d964fd1c48 1-361
+version.h
+  s_6ec8c668b5ee1e::t_c229d964fd1c48 1-24
+tools/adbexport/adb_proc.c
+  s_6ec8c668b5ee1e::t_287ecad8347808 416,423,425,429,438-444
+  s_6ec8c668b5ee1e::t_03cafff7e94679 675-677,792-806
+  s_6ec8c668b5ee1e::t_42a32ad73682c1 746,748
+  s_6ec8c668b5ee1e::t_5a066323e504db 761,763
+  s_6ec8c668b5ee1e::t_349ccf75f99b63 776-789
+  s_6ec8c668b5ee1e::t_af00d691013da5 841-842,844-853,856-857,865-881,883,886-893,895-896,898-902,905,907,911,914-917,929-930
+  s_6ec8c668b5ee1e::t_bc94910d48825d 819,821,861-864,882,884-885,894,897,906,908-910,912-913,918-922,924-926
+  s_6ec8c668b5ee1e::t_0f5db3a956527d 843,854
+  s_6ec8c668b5ee1e::t_bfc465af9eea3e 578-606,644,646,652,660
+  s_6ec8c668b5ee1e::t_377a82b85b5749 321,327-328
+  s_6ec8c668b5ee1e::t_2e9989a0aa295d 232
+  s_6ec8c668b5ee1e::t_e47ac16283d13b 607-643
+  s_6ec8c668b5ee1e::t_05dba29c4ae67c 1-231,233-320,322-326,329-415,417-422,424,426-428,430-437,445-577,645,647-651,653-659,661-674,678-745,747,749-760,762,764-775,790-791,807-818,820,822-840,855,858-860,903-904,923,927-928,931-975
+tools/adbexport/build.bat
+  s_6ec8c668b5ee1e::t_22a97b139cf8b3 1-61
+README.md
+  s_6ec8c668b5ee1e::t_6952fdac497f6d 18-25
+tools/adbexport/export_job.h
+  s_6ec8c668b5ee1e::t_bbad703145e8e0 1-81
+.gitignore
+  s_6ec8c668b5ee1e::t_02de737a7b4074 7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "08e899d8f7fa0dab241353257c45bdb96b108887",
+  "prompts": {},
+  "sessions": {
+    "s_6ec8c668b5ee1e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4634b95e-8dd0-451c-9050-4e05c2830dcb",
+        "model": "deepseek-v4.1-flash-1017"
+      },
+      "human_author": "herongshun <herongshun@yaxon.com>"
+    }
+  }
+}
